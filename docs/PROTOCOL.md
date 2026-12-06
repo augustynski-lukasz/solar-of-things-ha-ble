@@ -200,6 +200,29 @@ Documented upstream but **not** accepted here, therefore not writable through th
 data frame or `NAK` instead of an acknowledgement, so this firmware wants a different encoding for
 them — untested territory, not exposed.
 
+### Identity and diagnostics commands
+
+`NAKss` is the "unknown command" answer — confirmed by sending `ZZZZ` and `QQQQ`, which
+return exactly that. Silence (no reply at all) is a different failure: the tunnel did not get
+an answer back, which is what a call made during an HA restart looks like.
+
+| command | this unit (SMT-4KW-24V) | notes |
+|---|---|---|
+| `HIMSG1` | `0020.05 20260126 11` | software version, software date, hardware variant (`0020.04 20260108 12` on the SMT-III) |
+| `HSTS2` | `00 L0110010 10201000000 00000000000000` | extended status; the letter differs from the SMT-III capture (`B`) and tracks the operating mode |
+| `HCTMSG1` | `00.3 00.0 ... 000` | CT/meter message, all zeros here |
+| `HPVB` | `000.0 00.0 00000 0 ...` | secondary PV input, unused on this model |
+| `QID`, `QSID`, `QPI`, `QPIRI`, `QMN`, `HSID`, `HMN`, `HINFO`, `HVER`, `HQRY` | `NAKss` | PI30-style identity commands are **not** implemented by this firmware |
+
+Consequence: the inverter exposes **no model string and no serial number** over this protocol.
+The cloud record is built from the dongle (model `RWB1`, `softwareVersion V1.44.5_SolarV63`,
+`gatherProtocolNumber MH2081759`) and from what the installer typed at registration (station
+name), not from an inverter-reported serial.
+
+The third field of `HIMSG1` correlates with the battery family — `11` on this 24 V unit, `12` on
+the 48 V SMT-III — but that is two data points, so the integration only uses it to corroborate
+the family detected from `HEEP1[14]`.
+
 ### Value formatting: command vs block
 
 The configuration blocks zero-pad their fields for display; the **commands take the bare number**:
