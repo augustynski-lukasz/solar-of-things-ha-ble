@@ -296,6 +296,27 @@ class SolarOfThingsBLEClient:
                 "no supported request mode was accepted"
             )
 
+    async def _read_with_reconnect(self, command: str, cmd_no: str) -> str:
+        """Read one command; a link-level error triggers one reconnect + retry.
+
+        The ESP32 Bluetooth proxy drops the GATT link now and then (error 133 on
+        the notify handle). Without this, a single dropped link fails the whole
+        poll and every entity falls back to unavailable for the next cycle, even
+        though the logger answers again half a second later.
+        """
+        try:
+            return await self._send_read(command, cmd_no)
+        except SolarOfThingsBLEError as err:
+            if "rejected by the bridge" in str(err):
+                raise  # the logger answered; reconnecting will not help
+            _LOGGER.debug("Link error on %s (%s); reconnecting once", command, err)
+        except Exception as err:  # noqa: BLE001 - bleak/proxy level
+            _LOGGER.debug("Link error on %s (%s); reconnecting once", command, err)
+
+        await self.async_disconnect()
+        await asyncio.sleep(0.4)
+        return await self._send_read(command, cmd_no)
+
     async def async_poll(self) -> dict[str, Any]:
         """Poll decoded telemetry, or run the keyless application-level probe."""
         if not self.aes_key:
@@ -305,7 +326,7 @@ class SolarOfThingsBLEClient:
         try:
             for command, cmd_no in READ_COMMANDS:
                 try:
-                    raw = await self._send_read(command, cmd_no)
+                    raw = await self._read_with_reconnect(command, cmd_no)
                     _LOGGER.debug("%s -> %s", command, raw)
                     values.update(parse_h_response(command, raw))
                 except SolarOfThingsBLEError as err:
