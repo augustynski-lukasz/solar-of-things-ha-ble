@@ -9,8 +9,15 @@ from .ble import SolarOfThingsBLEClient
 from .const import CONF_ADDRESS, CONF_AES_KEY, CONF_DTU_ID, DOMAIN
 from .coordinator import SolarOfThingsBLECoordinator
 from .protocol import derive_key, normalise_key
+from .services import async_setup_services
 
 PLATFORMS = [Platform.SENSOR]
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Register the write services (charge current, raw diagnostics)."""
+    await async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

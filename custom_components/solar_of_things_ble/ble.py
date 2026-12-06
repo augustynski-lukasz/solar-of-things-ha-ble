@@ -297,6 +297,44 @@ class SolarOfThingsBLEClient:
                 "no supported request mode was accepted"
             )
 
+    async def async_send_raw(self, req_hex: str, cmd_no: str = "ABCD",
+                             timeout: float = 20.0) -> str:
+        """Send one raw serial frame through the bridge and return the ASCII reply.
+
+        An unused ``CmdNo`` makes the dongle forward ``Req`` verbatim to the
+        inverter UART instead of running a command of its own; that is the only
+        way to reach the configuration/write commands over BLE.
+        """
+        async with self._command_lock:
+            client = await self._ensure_connected()
+            self._clear_response_queues()
+            envelope = {
+                "CID": 30024,
+                "PL": {
+                    "Req": req_hex.upper(),
+                    "Uart": {
+                        "BaudRate": 2400,
+                        "DataBit": 8,
+                        "ParityBit": "NONE",
+                        "StopBit": 1,
+                    },
+                    "CmdType": "gatherSingleDevProps",
+                    "CmdNo": cmd_no,
+                },
+            }
+            await self._write_application_payload(
+                client, encrypt_envelope(envelope, self.aes_key or "")
+            )
+            try:
+                async with asyncio.timeout(timeout):
+                    response = await self._decoded_response_queue.get()
+            except TimeoutError as err:
+                raise SolarOfThingsBLEError(
+                    f"Timed out waiting for {req_hex} reply"
+                ) from err
+
+        return extract_serial_response(response)
+
     async def _read_with_reconnect(self, command: str, cmd_no: str) -> str:
         """Read one command; a link-level error triggers one reconnect + retry.
 
