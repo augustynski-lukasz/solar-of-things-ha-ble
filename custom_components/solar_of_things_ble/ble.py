@@ -298,8 +298,12 @@ class SolarOfThingsBLEClient:
             )
 
     async def async_send_raw(self, req_hex: str, cmd_no: str = "ABCD",
-                             timeout: float = 20.0) -> str:
+                             timeout: float = 20.0, full: bool = False) -> str | dict:
         """Send one raw serial frame through the bridge and return the ASCII reply.
+
+        With ``full=True`` the whole decrypted envelope is returned instead of the
+        UART text, so metadata the dongle attaches (device identity, counters) can
+        be inspected.
 
         An unused ``CmdNo`` makes the dongle forward ``Req`` verbatim to the
         inverter UART instead of running a command of its own; that is the only
@@ -333,6 +337,8 @@ class SolarOfThingsBLEClient:
                     f"Timed out waiting for {req_hex} reply"
                 ) from err
 
+        if full:
+            return response
         return extract_serial_response(response)
 
     async def _read_with_reconnect(self, command: str, cmd_no: str) -> str:

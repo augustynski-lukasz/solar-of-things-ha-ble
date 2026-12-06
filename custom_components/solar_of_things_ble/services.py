@@ -321,6 +321,7 @@ async def _handle_send_raw(call: ServiceCall) -> dict[str, Any]:
             str(call.data["req"]).upper(),
             str(call.data.get("cmd_no") or "ABCD"),
             float(call.data.get("timeout") or 20.0),
+            bool(call.data.get("full") or False),
         )
         return {"req": call.data["req"], "reply": text}
     finally:
@@ -350,6 +351,7 @@ SCHEMA_RAW = vol.Schema(
         vol.Required("req"): str,
         vol.Optional("cmd_no", default="ABCD"): str,
         vol.Optional("timeout", default=20.0): vol.Coerce(float),
+        vol.Optional("full", default=False): bool,
     }
 )
 
