@@ -54,6 +54,7 @@ class SolarOfThingsBLEClient:
         self._rx_parts: dict[int, bytes] = {}
         self._rx_total: int | None = None
         self._req_mode: str | None = None
+        self._last_values: dict[str, Any] = {}
 
     def _disconnected(self, _client: BleakClient) -> None:
         _LOGGER.debug("Solar of Things BLE device %s disconnected", self.address)
@@ -322,7 +323,10 @@ class SolarOfThingsBLEClient:
         if not self.aes_key:
             return await self.async_probe()
 
-        values: dict[str, Any] = {}
+        # Sticky telemetry: a command that fails in this cycle keeps its previous
+        # value instead of publishing 'unknown' and repainting the history with a
+        # gap, which is what a dropped BLE link produces on its own.
+        values: dict[str, Any] = dict(self._last_values)
         try:
             for command, cmd_no in READ_COMMANDS:
                 try:
@@ -338,6 +342,7 @@ class SolarOfThingsBLEClient:
             await self.async_disconnect()
             raise
 
+        self._last_values = dict(values)
         values["ble_connected"] = True
         values["probe_status"] = "decoded"
         return finalise_telemetry(values)
