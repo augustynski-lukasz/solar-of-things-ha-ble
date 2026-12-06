@@ -35,7 +35,8 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 
 from .ble import SolarOfThingsBLEClient, SolarOfThingsBLEError
-from .const import CONF_ADDRESS, CONF_AES_KEY, CONF_DTU_ID, DOMAIN
+from .const import CONF_ADDRESS, CONF_AES_KEY, CONF_DTU_ID, CONF_MODEL, DOMAIN
+from . import models
 from .protocol import derive_key, normalise_key
 
 _LOGGER = logging.getLogger(__name__)
@@ -65,6 +66,7 @@ class Setting:
     step: float = 1
     max_delta: float | None = None   # biggest change allowed in one write
     verified: bool = False           # exercised on real hardware
+    family_dependent: bool = False   # range comes from models.py (24 V vs 48 V)
 
 
 # Ranges belong to a 24 V (8S LiFePO4) SMT-4KW-24V-WIFI. Read them off the unit,
@@ -183,20 +185,29 @@ def _diff(before: dict[str, list[str]], after: dict[str, list[str]]) -> list[str
     return out
 
 
-def _validate(name: str, value: float, current: float, snapshot: dict[str, list[str]]) -> str:
-    """Validate one requested change and return the rendered command value."""
+def _validate(name: str, value: float, current: float, snapshot: dict[str, list[str]],
+              family: str) -> tuple[str, tuple[float, float, float, float]]:
+    """Validate one requested change; return the command value and the range used."""
     setting = SETTINGS[name]
-    if not (setting.minimum <= value <= setting.maximum):
+    if setting.family_dependent:
+        resolved = models.resolve_range(name, family)
+        if resolved is None:
+            raise HomeAssistantError(f"{name}: no range is known for a {family} V pack")
+        minimum, maximum, step, max_delta = resolved
+    else:
+        minimum, maximum, step, max_delta = setting.minimum, setting.maximum, setting.step, setting.max_delta
+
+    if not (minimum <= value <= maximum):
         raise HomeAssistantError(
-            f"{name}: {value} is outside the allowed range {setting.minimum}..{setting.maximum}"
+            f"{name}: {value} is outside the allowed range {minimum}..{maximum} "
+            f"for a {family} V battery"
         )
-    if setting.max_delta is not None and abs(value - current) > setting.max_delta + 1e-9:
+    if max_delta is not None and abs(value - current) > max_delta + 1e-9:
         raise HomeAssistantError(
-            f"{name}: one write may move at most {setting.max_delta} "
-            f"(requested {current} -> {value})"
+            f"{name}: one write may move at most {max_delta} (requested {current} -> {value})"
         )
-    if setting.step and abs(value / setting.step - round(value / setting.step)) > 1e-9:
-        raise HomeAssistantError(f"{name}: {value} is not a multiple of {setting.step}")
+    if step and abs(value / step - round(value / step)) > 1e-9:
+        raise HomeAssistantError(f"{name}: {value} is not a multiple of {step}")
 
     proposed = {key: _as_number(snapshot[s.block][s.index]) for key, s in SETTINGS.items()}
     proposed[name] = value
@@ -205,7 +216,8 @@ def _validate(name: str, value: float, current: float, snapshot: dict[str, list[
         satisfied = {">": a > b, "<": a < b, ">=": a >= b}[op]
         if not satisfied:
             raise HomeAssistantError(f"{name}: {reason} ({left}={a}, {right}={b})")
-    return setting.fmt.format(int(value) if setting.step >= 1 else value)
+    command_value = setting.fmt.format(int(value) if step >= 1 else value)
+    return command_value, (minimum, maximum, step, max_delta)
 
 
 async def _handle_write(call: ServiceCall) -> dict[str, Any]:
@@ -232,15 +244,23 @@ async def _handle_write(call: ServiceCall) -> dict[str, Any]:
 async def _do_write(hass, entry, client, setting, name, value, dry_run, guard, call) -> dict[str, Any]:
     try:
         before = await _snapshot(client)
+        family = models.detect_family(_as_number(before["HEEP1"][14]))
+        if family is None:
+            raise HomeAssistantError(
+                "Cannot determine the battery family from HEEP1[14]; refusing to write"
+            )
         current_text = before[setting.block][setting.index]
-        command_value = _validate(name, value, _as_number(current_text), before)
+        command_value, resolved = _validate(name, value, _as_number(current_text), before, family)
         plan = {
             "setting": name,
+            "model": entry.data.get(CONF_MODEL) or None,
+            "battery_family_v": int(family),
             "block": setting.block,
             "index": setting.index,
             "current": current_text,
             "target": command_value,
-            "verified_on_hardware": setting.verified,
+            "allowed_range": resolved,
+            "verified_on_hardware": setting.verified and family == "24",
         }
         if dry_run:
             return {"dry_run": True, **plan}

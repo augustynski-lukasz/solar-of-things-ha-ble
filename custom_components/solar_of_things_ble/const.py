@@ -4,6 +4,7 @@ DOMAIN = "solar_of_things_ble"
 CONF_ADDRESS = "address"
 CONF_AES_KEY = "aes_key"
 CONF_DTU_ID = "dtu_id"
+CONF_MODEL = "model"
 
 DEFAULT_POLL_INTERVAL = 10
 

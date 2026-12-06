@@ -25,7 +25,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_ADDRESS, DOMAIN
+from .const import CONF_ADDRESS, CONF_MODEL, DOMAIN
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -38,6 +38,24 @@ SENSORS: tuple[SolarBLESensorDescription, ...] = (
         key="probe_status",
         name="BLE Probe Status",
         icon="mdi:bluetooth-connect",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SolarBLESensorDescription(
+        key="software_version",
+        name="Inverter Software Version",
+        icon="mdi:chip",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SolarBLESensorDescription(
+        key="software_date",
+        name="Inverter Software Date",
+        icon="mdi:calendar-clock",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SolarBLESensorDescription(
+        key="hardware_variant",
+        name="Hardware Variant",
+        icon="mdi:identifier",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     SolarBLESensorDescription(
@@ -185,7 +203,7 @@ async def async_setup_entry(
     coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
     address = entry.data[CONF_ADDRESS]
     async_add_entities(
-        SolarOfThingsBLESensor(coordinator, address, description)
+        SolarOfThingsBLESensor(coordinator, address, description, entry.data.get(CONF_MODEL))
         for description in SENSORS
     )
 
@@ -195,10 +213,12 @@ class SolarOfThingsBLESensor(CoordinatorEntity, SensorEntity):
 
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator, address: str, description: SolarBLESensorDescription) -> None:
+    def __init__(self, coordinator, address: str, description: SolarBLESensorDescription,
+                 model: str | None = None) -> None:
         super().__init__(coordinator)
         self.entity_description = description
         self._address = address
+        self._model = (model or "").strip()
         self._attr_unique_id = (
             f"{DOMAIN}_{address.replace(':', '').lower()}_{description.key}"
         )
@@ -214,7 +234,8 @@ class SolarOfThingsBLESensor(CoordinatorEntity, SensorEntity):
             "connections": {("bluetooth", self._address)},
             "name": f"Solar of Things BLE {self._address[-5:]}",
             "manufacturer": "Siseli / WiFi Relabs",
-            "model": "RWB1 BLE data logger",
+            "model": f"RWB1 data logger ({self._model})" if self._model else "RWB1 BLE data logger",
+            "sw_version": (self.coordinator.data or {}).get("software_version"),
         }
 
     @property

@@ -12,7 +12,7 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import config_validation as cv
 
 from .ble import SolarOfThingsBLEClient
-from .const import CONF_ADDRESS, CONF_AES_KEY, CONF_DTU_ID, DOMAIN
+from .const import CONF_ADDRESS, CONF_AES_KEY, CONF_DTU_ID, CONF_MODEL, DOMAIN
 from .protocol import derive_key, normalise_key
 
 _LOGGER = logging.getLogger(__name__)
@@ -67,6 +67,7 @@ class SolarOfThingsBLEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             address = _normalise_address(user_input[CONF_ADDRESS])
             raw_key = str(user_input.get(CONF_AES_KEY) or "").strip()
             dtu_id = str(user_input.get(CONF_DTU_ID) or "").strip()
+            model = str(user_input.get(CONF_MODEL) or "").strip()
             aes_key: str | None = None
             if raw_key:
                 try:
@@ -105,6 +106,10 @@ class SolarOfThingsBLEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional(
                     CONF_DTU_ID,
                     default=(user_input or {}).get(CONF_DTU_ID, ""),
+                ): cv.string,
+                vol.Optional(
+                    CONF_MODEL,
+                    default=(user_input or {}).get(CONF_MODEL, ""),
                 ): cv.string,
                 vol.Optional(
                     CONF_AES_KEY,

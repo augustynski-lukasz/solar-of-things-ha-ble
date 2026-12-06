@@ -380,6 +380,18 @@ class SolarOfThingsBLEClient:
             await self.async_disconnect()
             raise
 
+        # Identity: this firmware has no named CmdNo for HIMSG1, so read it raw.
+        try:
+            info = await self.async_send_raw("48494d5347310d")  # hex("HIMSG1\r")
+            parts = info.strip().lstrip("(").split()
+            if len(parts) >= 2:
+                values["software_version"] = parts[0]
+                values["software_date"] = parts[1]
+                if len(parts) > 2:
+                    values["hardware_variant"] = parts[2]
+        except Exception as err:  # noqa: BLE001 - identity is optional
+            _LOGGER.debug("HIMSG1 read failed: %s", err)
+
         self._last_values = dict(values)
         values["ble_connected"] = True
         values["probe_status"] = "decoded"

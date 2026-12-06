@@ -8,7 +8,8 @@
         "data": {
           "address": "BLE address",
           "dtu_id": "DTU ID (optional, 20 digits — derives the AES key)",
-          "aes_key": "BLE AES key (optional, 32 hex characters — overrides the DTU ID)"
+          "aes_key": "BLE AES key (optional, 32 hex characters — overrides the DTU ID)",
+          "model": "Inverter model (optional, e.g. EaSun SMT-4KW-24V)"
         }
       }
     },
