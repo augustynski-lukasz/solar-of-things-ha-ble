@@ -1,28 +1,31 @@
 """Services for the Solar of Things BLE integration.
 
-Two services:
+``solar_of_things_ble.write_setting``
+    The only supported way to change an inverter setting. Every writable field is
+    declared below with its command, the block/index used to verify it, a range
+    derived from *this* 24 V unit and a maximum delta per single write. Anything
+    not in that table is refused — there is no way to pass a raw command through
+    this service.
 
 ``solar_of_things_ble.set_charge_current``
-    The supported way to change the inverter's maximum charging current. It
-    reads the current value first (``HEEP1`` index 1), writes ``MNCHGC<nnn>``,
-    requires an ``(ACK`` reply and then re-reads the value to prove the write
-    landed. Nothing else in the configuration is touched, and a mismatch raises
-    instead of being reported as success.
+    Convenience alias for ``write_setting`` with ``setting="charge_current_total"``.
 
 ``solar_of_things_ble.send_raw``
-    Diagnostics only. Pushes an arbitrary serial frame through the encrypted
-    envelope — no validation, no read-back, no undo. It exists to explore the
-    inverter's command set; do **not** call it from automations.
+    Diagnostics only: pushes an arbitrary serial frame, no validation, no
+    read-back, no undo. Never call it from an automation.
 
-Background: an unused ``CmdNo`` makes the RWB1 forward ``PL.Req`` verbatim to
-the inverter UART, and write frames are ``<CMD><VALUE>`` + CRC-16/XMODEM
-big-endian + ``0x0D``, answered with ``(ACK…`` or ``(NAK…``.
+Procedure for every write: snapshot the four configuration blocks → refuse if any
+block is unreadable → validate range, step and cross-field invariants → send
+``<CMD><VALUE>`` + CRC-16/XMODEM big-endian + ``0x0D`` → require ``ACK`` → re-read
+and diff **all** fields of all blocks → if anything other than the target field
+changed, restore the previous value and raise.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import time
+from dataclasses import dataclass
 from typing import Any
 
 import voluptuous as vol
@@ -37,13 +40,56 @@ from .protocol import derive_key, normalise_key
 
 _LOGGER = logging.getLogger(__name__)
 
+SERVICE_WRITE = "write_setting"
 SERVICE_SET_CHARGE_CURRENT = "set_charge_current"
 SERVICE_SEND_RAW = "send_raw"
 
-HEEP1 = "HEEP1"
-HEEP1_FIELDS = 19
-HEEP1_CHARGE_CURRENT_INDEX = 1
+# Field counts that identify a healthy block. A reply with a different shape is a
+# stale frame left over from a previous command, not data.
+BLOCK_SHAPE = {"HSTS": 4, "HEEP1": 19, "HEEP2": 17, "HEEP3": 15}
+BLOCKS = tuple(BLOCK_SHAPE)
+
 WRITE_COOLDOWN_S = 60
+
+
+@dataclass(frozen=True)
+class Setting:
+    """One writable field, with the guard rails that make it safe to expose."""
+
+    command: str          # serial command prefix, e.g. "MNCHGC"
+    fmt: str              # value formatting, e.g. "{:03d}" or "{:.1f}"
+    block: str            # block used to verify, e.g. "HEEP1"
+    index: int            # field index inside that block
+    minimum: float
+    maximum: float
+    step: float = 1
+    max_delta: float | None = None   # biggest change allowed in one write
+    verified: bool = False           # exercised on real hardware
+
+
+# Ranges belong to a 24 V (8S LiFePO4) SMT-4KW-24V-WIFI. Read them off the unit,
+# never from the 48 V notes the upstream project was written on.
+SETTINGS: dict[str, Setting] = {
+    "charge_current_total": Setting("MNCHGC", "{:03d}", "HEEP1", 1, 1, 90, 10, 40, True),
+    "charge_current_mains": Setting("MUCHGC", "{:03d}", "HEEP1", 2, 2, 90, 2, 40, True),
+    "voltage_cv": Setting("PCVV", "{:.1f}", "HEEP1", 14, 27.2, 29.4, 0.1, 0.4),
+    "voltage_float": Setting("PBFT", "{:.1f}", "HEEP1", 15, 26.8, 27.8, 0.1, 0.4),
+    "voltage_low_cutoff": Setting("PSDV", "{:.1f}", "HEEP1", 16, 20.0, 26.0, 0.1, 0.5),
+    "voltage_alarm": Setting("PSLV", "{:.1f}", "HEEP2", 3, 20.0, 26.5, 0.1, 0.5),
+    "voltage_return_to_mains": Setting("PBCV", "{:.1f}", "HEEP2", 4, 21.0, 27.0, 0.1, 0.5),
+    "voltage_return_to_battery": Setting("PBDV", "{:.1f}", "HEEP2", 5, 24.0, 28.0, 0.1, 0.5),
+    "discharge_current_limit": Setting("DISCC", "{:03d}", "HEEP3", 6, 20, 200, 10, 50),
+}
+
+# Cross-field sanity: a value inside its own range can still break the battery or
+# the safety chain when it contradicts a neighbouring setting.
+INVARIANTS = (
+    ("voltage_cv", "voltage_float", ">", "constant-charge voltage must stay above float"),
+    ("voltage_float", "voltage_low_cutoff", ">", "float must stay above the low DC cut-off"),
+    ("voltage_return_to_mains", "voltage_return_to_battery", "<",
+     "return-to-mains must stay below return-to-battery"),
+    ("voltage_alarm", "voltage_low_cutoff", ">=", "alarm must not sit below the cut-off"),
+)
 
 
 def crc16_xmodem(data: bytes) -> int:
@@ -58,7 +104,7 @@ def crc16_xmodem(data: bytes) -> int:
 
 
 def write_frame(body: str) -> str:
-    """Wrap a command + value into the inverter's writable frame (hex)."""
+    """Wrap ``<CMD><VALUE>`` into the inverter's writable frame (hex)."""
     data = body.encode("ascii")
     return (data + crc16_xmodem(data).to_bytes(2, "big") + b"\r").hex().upper()
 
@@ -68,8 +114,31 @@ def read_frame(command: str) -> str:
     return (command + "\r").encode("ascii").hex().upper()
 
 
-def _fields(text: str) -> list[str]:
-    return text.strip().lstrip("(").rstrip("\r").split()
+def _fields(text: str | None, block: str) -> list[str] | None:
+    if not text:
+        return None
+    parts = text.strip().lstrip("(").rstrip("\r").split()
+    return parts if len(parts) == BLOCK_SHAPE[block] else None
+
+
+def _as_number(value: str) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float("nan")
+
+
+def _same_value(a: str, b: str) -> bool:
+    """Compare a block field with a command value.
+
+    The block zero-pads its fields ('029.1', '022.0', '03600') while the command
+    takes the bare number ('29.1', '22.0', '3600'), so a string comparison would
+    always report a mismatch.
+    """
+    try:
+        return abs(float(a) - float(b)) < 1e-9
+    except (TypeError, ValueError):
+        return a == b
 
 
 async def _client_for(hass: HomeAssistant, entry_id: str | None) -> tuple[ConfigEntry, SolarOfThingsBLEClient]:
@@ -84,59 +153,148 @@ async def _client_for(hass: HomeAssistant, entry_id: str | None) -> tuple[Config
     key = normalise_key(raw_key) if raw_key else (derive_key(dtu_id) if dtu_id else None)
     if not key:
         raise HomeAssistantError("This entry has neither a DTU ID nor an AES key")
-    client = SolarOfThingsBLEClient(hass, entry.data[CONF_ADDRESS], key)
-    return entry, client
+    return entry, SolarOfThingsBLEClient(hass, entry.data[CONF_ADDRESS], key)
 
 
-async def _read_charge_current(client: SolarOfThingsBLEClient) -> str:
-    for _attempt in range(4):
+async def _read_block(client: SolarOfThingsBLEClient, block: str, retries: int = 4) -> list[str]:
+    for _attempt in range(retries):
         try:
-            text = await client.async_send_raw(read_frame(HEEP1))
-        except SolarOfThingsBLEError:
-            await asyncio.sleep(1.0)
+            text = await client.async_send_raw(read_frame(block))
+        except SolarOfThingsBLEError as err:
+            last = err
+            await asyncio.sleep(1.5)
             continue
-        parts = _fields(text)
-        if len(parts) == HEEP1_FIELDS:
-            return parts[HEEP1_CHARGE_CURRENT_INDEX]
-    raise HomeAssistantError("Could not read a valid HEEP1 block from the inverter")
+        parts = _fields(text, block)
+        if parts:
+            return parts
+    raise HomeAssistantError(f"Could not read a healthy {block} block from the inverter")
+
+
+async def _snapshot(client: SolarOfThingsBLEClient) -> dict[str, list[str]]:
+    return {block: await _read_block(client, block) for block in BLOCKS}
+
+
+def _diff(before: dict[str, list[str]], after: dict[str, list[str]]) -> list[str]:
+    out: list[str] = []
+    for block in BLOCKS:
+        for idx in range(min(len(before[block]), len(after[block]))):
+            if before[block][idx] != after[block][idx]:
+                out.append(f"{block}[{idx}]: {before[block][idx]} -> {after[block][idx]}")
+    return out
+
+
+def _validate(name: str, value: float, current: float, snapshot: dict[str, list[str]]) -> str:
+    """Validate one requested change and return the rendered command value."""
+    setting = SETTINGS[name]
+    if not (setting.minimum <= value <= setting.maximum):
+        raise HomeAssistantError(
+            f"{name}: {value} is outside the allowed range {setting.minimum}..{setting.maximum}"
+        )
+    if setting.max_delta is not None and abs(value - current) > setting.max_delta + 1e-9:
+        raise HomeAssistantError(
+            f"{name}: one write may move at most {setting.max_delta} "
+            f"(requested {current} -> {value})"
+        )
+    if setting.step and abs(value / setting.step - round(value / setting.step)) > 1e-9:
+        raise HomeAssistantError(f"{name}: {value} is not a multiple of {setting.step}")
+
+    proposed = {key: _as_number(snapshot[s.block][s.index]) for key, s in SETTINGS.items()}
+    proposed[name] = value
+    for left, right, op, reason in INVARIANTS:
+        a, b = proposed[left], proposed[right]
+        satisfied = {">": a > b, "<": a < b, ">=": a >= b}[op]
+        if not satisfied:
+            raise HomeAssistantError(f"{name}: {reason} ({left}={a}, {right}={b})")
+    return setting.fmt.format(int(value) if setting.step >= 1 else value)
+
+
+async def _handle_write(call: ServiceCall) -> dict[str, Any]:
+    hass: HomeAssistant = call.hass
+    name = str(call.data["setting"])
+    if name not in SETTINGS:
+        raise HomeAssistantError(f"Unknown setting {name!r}. Known: {', '.join(sorted(SETTINGS))}")
+    setting = SETTINGS[name]
+    value = float(call.data["value"])
+    dry_run = bool(call.data.get("dry_run"))
+
+    entry, client = await _client_for(hass, call.data.get("entry_id"))
+    guard = hass.data.setdefault(f"{DOMAIN}_write_guard", {})
+    lock: asyncio.Lock = hass.data.setdefault(f"{DOMAIN}_write_lock", asyncio.Lock())
+    if not dry_run and time.monotonic() - guard.get(entry.entry_id, 0.0) < WRITE_COOLDOWN_S:
+        raise HomeAssistantError(f"Refusing to write again within {WRITE_COOLDOWN_S} s")
+
+    # The dongle accepts a single BLE client: two service calls at the same time
+    # used to collide and surface as an opaque 500.
+    async with lock:
+        return await _do_write(hass, entry, client, setting, name, value, dry_run, guard, call)
+
+
+async def _do_write(hass, entry, client, setting, name, value, dry_run, guard, call) -> dict[str, Any]:
+    try:
+        before = await _snapshot(client)
+        current_text = before[setting.block][setting.index]
+        command_value = _validate(name, value, _as_number(current_text), before)
+        plan = {
+            "setting": name,
+            "block": setting.block,
+            "index": setting.index,
+            "current": current_text,
+            "target": command_value,
+            "verified_on_hardware": setting.verified,
+        }
+        if dry_run:
+            return {"dry_run": True, **plan}
+        if _same_value(command_value, current_text):
+            return {"changed": False, **plan}
+
+        guard[entry.entry_id] = time.monotonic()
+        reply = await client.async_send_raw(write_frame(f"{setting.command}{command_value}"))
+        if not reply.lstrip("(").startswith("ACK"):
+            raise HomeAssistantError(f"Inverter refused the write: {reply!r}")
+
+        after = await _snapshot(client)
+        changed = _diff(before, after)
+        prefix = f"{setting.block}[{setting.index}]:"
+        touched = [line for line in changed if line.startswith(prefix)]
+        unexpected = [line for line in changed if not line.startswith(prefix)]
+        landed = bool(touched) and _same_value(after[setting.block][setting.index], command_value)
+
+        if unexpected or not landed:
+            # Restore with the command's own formatting, never the block's padded
+            # field ('029.1' in the block, '29.1' on the wire).
+            current_cmd = setting.fmt.format(
+                int(_as_number(current_text)) if setting.step >= 1 else _as_number(current_text)
+            )
+            restore = await client.async_send_raw(write_frame(f"{setting.command}{current_cmd}"))
+            residual = _diff(before, await _snapshot(client))
+            raise HomeAssistantError(
+                f"Write not confirmed: changed={changed or 'nothing'} "
+                f"unexpected={unexpected or 'none'} restore={restore!r} "
+                f"residual={residual or 'clean'}"
+            )
+
+        _LOGGER.info("%s: %s -> %s (verified)", name, current_text, command_value)
+        return {"changed": True, **plan, "ack": reply}
+    except SolarOfThingsBLEError as err:
+        raise HomeAssistantError(f"BLE transport error: {err}") from err
+    finally:
+        await client.async_disconnect()
 
 
 async def _handle_set_charge_current(call: ServiceCall) -> dict[str, Any]:
-    hass: HomeAssistant = call.hass
-    value = int(call.data["value"])
-    entry, client = await _client_for(hass, call.data.get("entry_id"))
-    state = hass.data.setdefault(f"{DOMAIN}_write_guard", {})
-    last = state.get(entry.entry_id, 0.0)
-    if time.monotonic() - last < WRITE_COOLDOWN_S:
-        raise HomeAssistantError(
-            f"Refusing to write again within {WRITE_COOLDOWN_S} s (EEPROM protection)"
-        )
-    try:
-        old = await _read_charge_current(client)
-        if int(old) == value:
-            return {"changed": False, "value": old}
-        state[entry.entry_id] = time.monotonic()
-        reply = await client.async_send_raw(write_frame(f"MNCHGC{value:03d}"))
-        if not reply.lstrip("(").startswith("ACK"):
-            raise HomeAssistantError(f"Inverter refused the write: {reply!r}")
-        new = await _read_charge_current(client)
-        if int(new) != value:
-            raise HomeAssistantError(
-                f"Write not confirmed: asked for {value} A, HEEP1[1] reads {new!r}"
-            )
-        _LOGGER.info("Charge current %s A -> %s A (verified)", old, new)
-        return {"changed": True, "old": old, "new": new, "ack": reply}
-    finally:
-        await client.async_disconnect()
+    data: dict[str, Any] = {"setting": "charge_current_total", "value": call.data["value"]}
+    if call.data.get("entry_id"):
+        data["entry_id"] = call.data["entry_id"]
+    return await _handle_write(
+        ServiceCall(hass=call.hass, domain=DOMAIN, service=SERVICE_WRITE, data=data)
+    )
 
 
 async def _handle_send_raw(call: ServiceCall) -> dict[str, Any]:
     """Diagnostics: push an arbitrary frame, return whatever comes back."""
     hass: HomeAssistant = call.hass
     client = SolarOfThingsBLEClient(
-        hass,
-        str(call.data["address"]).upper(),
-        derive_key(call.data["dtu_id"]),
+        hass, str(call.data["address"]).upper(), derive_key(call.data["dtu_id"])
     )
     try:
         text = await client.async_send_raw(
@@ -149,7 +307,16 @@ async def _handle_send_raw(call: ServiceCall) -> dict[str, Any]:
         await client.async_disconnect()
 
 
-SCHEMA_SET = vol.Schema(
+SCHEMA_WRITE = vol.Schema(
+    {
+        vol.Required("setting"): vol.In(sorted(SETTINGS)),
+        vol.Required("value"): vol.Coerce(float),
+        vol.Optional("dry_run", default=False): bool,
+        vol.Optional("entry_id"): str,
+    }
+)
+
+SCHEMA_SET_CHARGE = vol.Schema(
     {
         vol.Required("value"): vol.All(vol.Coerce(int), vol.Range(min=1, max=120)),
         vol.Optional("entry_id"): str,
@@ -169,19 +336,13 @@ SCHEMA_RAW = vol.Schema(
 
 async def async_setup_services(hass: HomeAssistant) -> None:
     """Register the services once."""
-    if not hass.services.has_service(DOMAIN, SERVICE_SET_CHARGE_CURRENT):
-        hass.services.async_register(
-            DOMAIN,
-            SERVICE_SET_CHARGE_CURRENT,
-            _handle_set_charge_current,
-            schema=SCHEMA_SET,
-            supports_response=SupportsResponse.ONLY,
-        )
-    if not hass.services.has_service(DOMAIN, SERVICE_SEND_RAW):
-        hass.services.async_register(
-            DOMAIN,
-            SERVICE_SEND_RAW,
-            _handle_send_raw,
-            schema=SCHEMA_RAW,
-            supports_response=SupportsResponse.ONLY,
-        )
+    registrations = (
+        (SERVICE_WRITE, _handle_write, SCHEMA_WRITE),
+        (SERVICE_SET_CHARGE_CURRENT, _handle_set_charge_current, SCHEMA_SET_CHARGE),
+        (SERVICE_SEND_RAW, _handle_send_raw, SCHEMA_RAW),
+    )
+    for name, handler, schema in registrations:
+        if not hass.services.has_service(DOMAIN, name):
+            hass.services.async_register(
+                DOMAIN, name, handler, schema=schema, supports_response=SupportsResponse.ONLY
+            )

@@ -135,11 +135,46 @@ The portal's `DTU Secret` and `BLE Password` fields are **not** key material.
 Treat the DTU ID as private data: it is per-device and it derives the protocol key. Do not commit a
 real DTU ID, packet captures or device logs (see `SECURITY.md`).
 
+## Writes (opt-in, guarded)
+
+Two services, registered once the integration is set up:
+
+```yaml
+# change a setting (allow-listed, verified by read-back)
+service: solar_of_things_ble.write_setting
+data:
+  setting: charge_current_total     # see the table in docs/PROTOCOL.md
+  value: 50
+  dry_run: false                    # true = validate and report, write nothing
+
+# convenience alias for setting=charge_current_total
+service: solar_of_things_ble.set_charge_current
+data:
+  value: 50
+```
+
+Every write follows the same procedure: snapshot `HSTS`/`HEEP1`/`HEEP2`/`HEEP3` → refuse when a block
+is unreadable → validate the range, the step and the cross-field invariants (`CV > float > cut-off`,
+`return-to-mains < return-to-battery`) → send `<CMD><VALUE>` + CRC-16/XMODEM → require `ACK` → re-read
+and diff **every** field of **every** block → if anything other than the target field moved, restore
+the old value and raise. A 60 s cooldown applies, and the EEPROM budget (one write per cycle, ≥20 min
+apart, ≤20/day) stays in the automation, not here.
+
+**What is deliberately not writable:** rated voltage, rated frequency, battery type, charger
+priority, CT zero-power, the packed configuration words and the BLE/dongle settings. Turning 240 V
+into 120 V or a 24 V battery into a 48 V one is one frame away, and no automation of this integration
+can reach those commands. The generic `send_raw` service exists for diagnostics only and must not be
+called from automations.
+
+The full protocol — envelope, frame format, every `HEEP*` field with the values captured from a
+24 V unit — is in [`docs/PROTOCOL.md`](docs/PROTOCOL.md). Sources and their MIT notices are in
+[`docs/CREDITS.md`](docs/CREDITS.md).
+
 ## Next target
 
-Write support for the same firmware family (charge current limit, AC input enable/disable).
-Read-only is deliberate: those settings live in the inverter's EEPROM, and a rewrite on every poll
-would wear it out.
+Per-setting Home Assistant entities (numbers/selects) on top of `write_setting`, so the write automations
+can use ``number.*`` instead of service calls. The service layer stays the single place where validation
+and read-back verification live.
 
 ## License
 
