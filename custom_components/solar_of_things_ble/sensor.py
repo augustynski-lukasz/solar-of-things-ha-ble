@@ -25,7 +25,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_ADDRESS, CONF_MODEL, DOMAIN
+from .const import CONF_ADDRESS, CONF_DTU_ID, CONF_MODEL, DOMAIN
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -202,8 +202,15 @@ async def async_setup_entry(
     """Create all local BLE telemetry sensors."""
     coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
     address = entry.data[CONF_ADDRESS]
+    # The app shows "270348793-1" for this logger: the first nine digits of the
+    # DTU ID plus the port index. The inverter itself reports no serial over this
+    # protocol, so the device card carries the logger's identifier.
+    dtu_id = str(entry.data.get(CONF_DTU_ID) or "")
+    serial = f"{dtu_id[:9]}-1" if len(dtu_id) >= 9 else None
     async_add_entities(
-        SolarOfThingsBLESensor(coordinator, address, description, entry.data.get(CONF_MODEL))
+        SolarOfThingsBLESensor(
+            coordinator, address, description, entry.data.get(CONF_MODEL), serial
+        )
         for description in SENSORS
     )
 
@@ -214,11 +221,12 @@ class SolarOfThingsBLESensor(CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True
 
     def __init__(self, coordinator, address: str, description: SolarBLESensorDescription,
-                 model: str | None = None) -> None:
+                 model: str | None = None, serial: str | None = None) -> None:
         super().__init__(coordinator)
         self.entity_description = description
         self._address = address
         self._model = (model or "").strip()
+        self._serial = serial
         self._attr_unique_id = (
             f"{DOMAIN}_{address.replace(':', '').lower()}_{description.key}"
         )
@@ -236,6 +244,7 @@ class SolarOfThingsBLESensor(CoordinatorEntity, SensorEntity):
             "manufacturer": "Siseli / WiFi Relabs",
             "model": f"RWB1 data logger ({self._model})" if self._model else "RWB1 BLE data logger",
             "sw_version": (self.coordinator.data or {}).get("software_version"),
+            "serial_number": self._serial,
         }
 
     @property

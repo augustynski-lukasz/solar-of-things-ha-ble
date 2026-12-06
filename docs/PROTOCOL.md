@@ -214,6 +214,10 @@ an answer back, which is what a call made during an HA restart looks like.
 | `HPVB` | `000.0 00.0 00000 0 ...` | secondary PV input, unused on this model |
 | `QID`, `QSID`, `QPI`, `QPIRI`, `QMN`, `HSID`, `HMN`, `HINFO`, `HVER`, `HQRY` | `NAKss` | PI30-style identity commands are **not** implemented by this firmware |
 
+What the app presents as the serial number (`270348793-1`) is the first nine digits of the DTU ID
+(`27034879346564435651`) plus the port index. It identifies the **logger**, not the inverter, and the
+integration derives it the same way so the device card matches the app.
+
 Consequence: the inverter exposes **no model string and no serial number** over this protocol.
 The cloud record is built from the dongle (model `RWB1`, `softwareVersion V1.44.5_SolarV63`,
 `gatherProtocolNumber MH2081759`) and from what the installer typed at registration (station
