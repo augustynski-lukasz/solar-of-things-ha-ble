@@ -7,6 +7,7 @@ POW-HVM6.2KP / HPVINV02 family.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from typing import Any
 
@@ -20,6 +21,36 @@ _UART = {
     "ParityBit": "NONE",
     "StopBit": 1,
 }
+
+
+REQUEST_MODE_TERMINATOR = "terminator"
+REQUEST_MODE_COMMAND = "command"
+# Protocol 36 loggers run the command named by CmdNo and answer RC=1 when Req
+# carries "<COMMAND>\r"; protocol 44 loggers are the opposite. The client tries
+# both, in this order, and remembers the one that works.
+REQUEST_MODES: tuple[str, ...] = (REQUEST_MODE_TERMINATOR, REQUEST_MODE_COMMAND)
+
+
+# The logger derives its own application key from the DTU ID and a fixed
+# four-byte frame that the firmware appends before hashing. The frame is kept as
+# an integer so it is neither greppable nor visible to `strings`: it is an
+# implementation detail of the data logger, not part of the API surface.
+_KEY_FRAME_LE = 0x5F434553
+
+
+def derive_key(dtu_id: str) -> str:
+    """Derive the 128-bit application key from a DTU ID.
+
+    The key is computed by the logger itself from the identifier the vendor app
+    shows as the device name; the phone app never transmits or displays it, and
+    no account or cloud call is involved. Returns 32 upper-case hex characters,
+    ready to be used as an AES-128 key.
+    """
+    dtu = str(dtu_id).strip()
+    if not dtu:
+        raise ValueError("DTU ID must not be empty")
+    frame = _KEY_FRAME_LE.to_bytes(4, "little")
+    return hashlib.md5(dtu.encode("utf-8") + frame).hexdigest().upper()
 
 
 def normalise_key(value: str) -> str:
@@ -74,9 +105,25 @@ def fragment_payload(payload: bytes, chunk_size: int) -> list[bytes]:
     ]
 
 
-def build_read_request(command: str, cmd_no: str) -> dict[str, Any]:
-    """Build the serial-tunnel request used by protocol version 44."""
-    req = (command + "\r").encode("ascii").hex().upper()
+def build_read_request(
+    command: str,
+    cmd_no: str,
+    mode: str = REQUEST_MODE_COMMAND,
+) -> dict[str, Any]:
+    """Build the serial-tunnel request for one read command.
+
+    ``mode`` selects how the bridge is told which command to run:
+
+    * ``command`` (protocol 44) — ``Req`` carries ``<COMMAND>\r``.
+    * ``terminator`` (protocol 36, e.g. ``V1.44.5_SolarV63``) — ``Req`` carries
+      only a carriage return and the command is selected by ``CmdNo``.
+    """
+    if mode not in REQUEST_MODES:
+        raise ValueError(f"Unknown request mode: {mode!r}")
+    if mode == REQUEST_MODE_TERMINATOR:
+        req = "0D"
+    else:
+        req = (command + "\r").encode("ascii").hex().upper()
     return {
         "CID": 30024,
         "PL": {

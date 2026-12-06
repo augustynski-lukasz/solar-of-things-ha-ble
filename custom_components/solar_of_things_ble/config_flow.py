@@ -12,8 +12,8 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import config_validation as cv
 
 from .ble import SolarOfThingsBLEClient
-from .const import CONF_ADDRESS, CONF_AES_KEY, DOMAIN
-from .protocol import normalise_key
+from .const import CONF_ADDRESS, CONF_AES_KEY, CONF_DTU_ID, DOMAIN
+from .protocol import derive_key, normalise_key
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,12 +66,15 @@ class SolarOfThingsBLEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             address = _normalise_address(user_input[CONF_ADDRESS])
             raw_key = str(user_input.get(CONF_AES_KEY) or "").strip()
+            dtu_id = str(user_input.get(CONF_DTU_ID) or "").strip()
             aes_key: str | None = None
             if raw_key:
                 try:
                     aes_key = normalise_key(raw_key)
                 except ValueError:
                     errors[CONF_AES_KEY] = "invalid_aes_key"
+            elif dtu_id:
+                aes_key = derive_key(dtu_id)
 
             if not errors:
                 try:
@@ -84,7 +87,9 @@ class SolarOfThingsBLEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         await self.async_set_unique_id(address)
                         self._abort_if_unique_id_configured()
                     data: dict[str, Any] = {CONF_ADDRESS: address}
-                    if aes_key:
+                    if dtu_id:
+                        data[CONF_DTU_ID] = dtu_id
+                    if raw_key and aes_key:
                         data[CONF_AES_KEY] = aes_key
                     return self.async_create_entry(
                         title=f"Solar of Things BLE {address[-5:]}",
@@ -96,6 +101,10 @@ class SolarOfThingsBLEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(
                     CONF_ADDRESS,
                     default=(user_input or {}).get(CONF_ADDRESS, suggested_address),
+                ): cv.string,
+                vol.Optional(
+                    CONF_DTU_ID,
+                    default=(user_input or {}).get(CONF_DTU_ID, ""),
                 ): cv.string,
                 vol.Optional(
                     CONF_AES_KEY,

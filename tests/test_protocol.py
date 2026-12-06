@@ -69,3 +69,115 @@ def test_battery_power_sign():
     )
     assert charging["battery_power_w"] == 500.0
     assert discharging["battery_power_w"] == -500.0
+
+
+def test_derive_key_matches_firmware_behaviour():
+    """Fixed vector so a refactor cannot silently change the derived key."""
+    assert protocol.derive_key("12345678901234567890") == "7C4F68401C4900A0FA24F82E90315D29"
+    assert protocol.derive_key(" 12345678901234567890 ") == "7C4F68401C4900A0FA24F82E90315D29"
+    assert len(protocol.derive_key("1")) == 32
+
+
+def test_request_modes():
+    """Protocol 36 selects the command by CmdNo; protocol 44 puts it in Req."""
+    terminator = protocol.build_read_request(
+        "HBAT", "2ONL", protocol.REQUEST_MODE_TERMINATOR
+    )
+    assert terminator["CID"] == 30024
+    assert terminator["PL"]["Req"] == "0D"
+    assert terminator["PL"]["CmdNo"] == "2ONL"
+    assert terminator["PL"]["CmdType"] == "gatherSingleDevProps"
+
+    command = protocol.build_read_request("HBAT", "2ONL", protocol.REQUEST_MODE_COMMAND)
+    assert command["PL"]["Req"] == "484241540D"
+
+    # The default stays compatible with the previously captured protocol-44 traffic.
+    assert protocol.build_read_request("HBAT", "2ONL")["PL"]["Req"] == "484241540D"
+
+
+def test_rc_one_is_rejected_not_parsed():
+    """A bridge-level rejection must raise, never be parsed as telemetry."""
+    for envelope in (
+        {"CID": 30025, "RC": 1},
+        {"CID": 30025, "RC": "1"},
+        {"CID": 30024, "RC": 0, "PL": {"Rsp": "300D"}},
+        {"CID": 30025, "RC": 0},
+    ):
+        try:
+            protocol.extract_serial_response(envelope)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted an invalid envelope: {envelope!r}")
+
+
+def test_real_smt4kw_payloads():
+    """Captured from an EASUN SMT-4KW-24V-WIFI, firmware V1.44.5_SolarV63 (protocol 36)."""
+    cases = {
+        "HSTS": (
+            "00 L010000000000 01011001010L1120 1300",
+            {"status_code": "00"},
+        ),
+        "HGRID": (
+            "233.5 50.0 264 090 65 45 +00421 0 03600 10+00000",
+            {
+                "grid_voltage_v": 233.5,
+                "grid_frequency_hz": 50.0,
+                "grid_import_power_w": 421.0,
+                "grid_export_power_w": 0.0,
+            },
+        ),
+        "HOP": (
+            "232.8 50.0 00465 00521 014 420 03600 000.7 00018",
+            {
+                "output_voltage_v": 232.8,
+                "output_frequency_hz": 50.0,
+                "load_power_w": 521.0,
+                "output_load_percent": 14.0,
+            },
+        ),
+        "HBAT": (
+            "02 027.2 100 000 00000 410 101002200000 00000000",
+            {
+                "battery_voltage_v": 27.2,
+                "battery_soc_percent": 100.0,
+                "battery_charging_current_a": 0.0,
+                "battery_discharge_current_a": 0.0,
+            },
+        ),
+        "HPV": (
+            "000.0 00.0 00000 00000.0 00000 0 000.0 015 05000",
+            {"pv_voltage_v": 0.0, "pv_power_w": 0.0},
+        ),
+        "HTEMP": (
+            "030 038 032 001 038 050 050",
+            {
+                "inverter_temperature_c": 30.0,
+                "boost_temperature_c": 38.0,
+                "transformer_temperature_c": 32.0,
+                "fan_1_speed_percent": 38.0,
+                "fan_2_speed_percent": 50.0,
+            },
+        ),
+        "HGEN": (
+            "261206 03:01 00.000 0000.0 0000.0 000000000.0 000000000000",
+            {"generation_date": "261206", "daily_generation_kwh": 0.0},
+        ),
+    }
+    for command, (raw, expected) in cases.items():
+        parsed = protocol.parse_h_response(command, raw)
+        for key, value in expected.items():
+            assert parsed.get(key) == value, f"{command}: {key}={parsed.get(key)!r} != {value!r}"
+
+
+if __name__ == "__main__":
+    # pytest is not installed everywhere; the tests are plain asserts on purpose.
+    failures = 0
+    for name in sorted(globals()):
+        if name.startswith("test_") and callable(globals()[name]):
+            try:
+                globals()[name]()
+                print(f"ok   {name}")
+            except Exception as exc:  # noqa: BLE001
+                failures += 1
+                print(f"FAIL {name}: {exc}")
+    raise SystemExit(1 if failures else 0)

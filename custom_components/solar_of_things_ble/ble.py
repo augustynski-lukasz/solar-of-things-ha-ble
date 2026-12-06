@@ -18,6 +18,7 @@ from .const import (
     WRITE_UUID,
 )
 from .protocol import (
+    REQUEST_MODES,
     build_read_request,
     decrypt_envelope,
     encrypt_envelope,
@@ -52,6 +53,7 @@ class SolarOfThingsBLEClient:
         self._raw_response_queue: asyncio.Queue[bytes] = asyncio.Queue()
         self._rx_parts: dict[int, bytes] = {}
         self._rx_total: int | None = None
+        self._req_mode: str | None = None
 
     def _disconnected(self, _client: BleakClient) -> None:
         _LOGGER.debug("Solar of Things BLE device %s disconnected", self.address)
@@ -259,24 +261,40 @@ class SolarOfThingsBLEClient:
             client = await self._ensure_connected()
             self._clear_response_queues()
 
-            envelope = build_read_request(command, cmd_no)
-            encrypted = encrypt_envelope(envelope, self.aes_key)
-            await self._write_application_payload(client, encrypted)
+            modes = [self._req_mode] if self._req_mode else list(REQUEST_MODES)
+            last_rc: Any = None
+            for mode in modes:
+                envelope = build_read_request(command, cmd_no, mode)
+                encrypted = encrypt_envelope(envelope, self.aes_key)
+                await self._write_application_payload(client, encrypted)
 
-            try:
-                async with asyncio.timeout(4.0):
-                    response = await self._decoded_response_queue.get()
-            except TimeoutError as err:
-                if not self._raw_response_queue.empty():
+                try:
+                    async with asyncio.timeout(4.0):
+                        response = await self._decoded_response_queue.get()
+                except TimeoutError as err:
+                    if not self._raw_response_queue.empty():
+                        raise SolarOfThingsBLEError(
+                            f"{command} replied, but the response could not be decrypted; "
+                            "check the AES key"
+                        ) from err
                     raise SolarOfThingsBLEError(
-                        f"{command} replied, but the response could not be decrypted; "
-                        "check the AES key"
+                        f"Timed out waiting for {command} response"
                     ) from err
-                raise SolarOfThingsBLEError(
-                    f"Timed out waiting for {command} response"
-                ) from err
 
-            return extract_serial_response(response)
+                try:
+                    raw = extract_serial_response(response)
+                except ValueError as err:
+                    last_rc = response.get("RC")
+                    _LOGGER.debug("%s rejected in mode %s (RC=%s)", command, mode, last_rc)
+                    self._clear_response_queues()
+                    continue
+                self._req_mode = mode
+                return raw
+
+            raise SolarOfThingsBLEError(
+                f"{command} rejected by the bridge (last RC={last_rc}); "
+                "no supported request mode was accepted"
+            )
 
     async def async_poll(self) -> dict[str, Any]:
         """Poll decoded telemetry, or run the keyless application-level probe."""
@@ -286,9 +304,15 @@ class SolarOfThingsBLEClient:
         values: dict[str, Any] = {}
         try:
             for command, cmd_no in READ_COMMANDS:
-                raw = await self._send_read(command, cmd_no)
-                _LOGGER.debug("%s -> %s", command, raw)
-                values.update(parse_h_response(command, raw))
+                try:
+                    raw = await self._send_read(command, cmd_no)
+                    _LOGGER.debug("%s -> %s", command, raw)
+                    values.update(parse_h_response(command, raw))
+                except SolarOfThingsBLEError as err:
+                    # A single rejected record must not blank every sensor: some
+                    # firmwares omit individual commands (HGEN on the SMT family
+                    # answers, HTEMP may not on others).
+                    _LOGGER.debug("Command %s failed: %s", command, err)
         except Exception:
             await self.async_disconnect()
             raise
