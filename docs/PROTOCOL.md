@@ -331,7 +331,12 @@ one of these is answered `NAKss`:
 · `^S???PLST0001` · `^S???PLST0000-0100`
 
 So the packed four-digit form is the right shape, but the logger only accepts it from its own server
-link; the UART tunnel does not carry it. The feed-in window (`PLST`, `HEEP2`) behaves the same way.
+link; the UART tunnel does not carry it. The feed-in window (`PLST`) behaves the same way.
+
+The windows are still **readable**, and the integration surfaces them as sensors: `HEEP2[11]` was
+confirmed by changing the charge window from the app (`0000` → `0001`), while `HEEP2[12]` and
+`HEEP2[14]` are the other two schedule fields from the index table and are labelled accordingly until a
+change on the vendor side shows which one the feed-in window uses.
 
 ### Commands known by name, format not yet verified on hardware
 

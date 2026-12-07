@@ -92,6 +92,21 @@ SENSORS: tuple[SolarBLESensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     SolarBLESensorDescription(
+        key="ac_charging_window",
+        name="AC Charging Window",
+        icon="mdi:clock-outline",
+    ),
+    SolarBLESensorDescription(
+        key="output_window",
+        name="Output Window",
+        icon="mdi:clock-outline",
+    ),
+    SolarBLESensorDescription(
+        key="output_open_stop_window",
+        name="Output Open/Stop Window",
+        icon="mdi:clock-outline",
+    ),
+    SolarBLESensorDescription(
         key="probe_response_bytes",
         name="BLE Probe Response Bytes",
         icon="mdi:message-reply-text-outline",

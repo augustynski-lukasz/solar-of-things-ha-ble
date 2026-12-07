@@ -35,6 +35,16 @@ class SolarOfThingsBLEError(RuntimeError):
     """Base BLE transport error."""
 
 
+def _window(raw: str) -> str:
+    """Turn the packed schedule field into a readable range ('' means disabled)."""
+    raw = (raw or "").strip()
+    if len(raw) != 4 or not raw.isdigit():
+        return raw
+    if raw == "0000":
+        return "off"
+    return f"{raw[:2]}:00-{raw[2:]}:00"
+
+
 class SolarOfThingsBLEClient:
     """Maintain one local BLE connection and issue sequential read commands."""
 
@@ -463,6 +473,18 @@ class SolarOfThingsBLEClient:
                 values["bms_soc"] = _num(parts[5])
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("HBMS1 read failed: %s", err)
+
+        # HEEP2 carries the schedule windows, which are read-only for us: the logger
+        # only accepts them from its own server link. Showing them is still useful.
+        try:
+            heep2 = await self.async_send_raw(b"HEEP2\r".hex().upper())
+            parts = heep2.strip().lstrip("(").split() if heep2 else []
+            if len(parts) >= 15:
+                values["ac_charging_window"] = _window(parts[11])
+                values["output_window"] = _window(parts[12])
+                values["output_open_stop_window"] = _window(parts[14])
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("HEEP2 read failed: %s", err)
 
         self._last_values = dict(values)
         values["ble_connected"] = True
