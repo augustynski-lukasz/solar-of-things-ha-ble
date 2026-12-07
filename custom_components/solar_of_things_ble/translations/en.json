@@ -20,5 +20,18 @@
     "abort": {
       "already_configured": "This Bluetooth device is already configured."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Solar of Things BLE options",
+        "data": {
+          "extended_settings": "Enable extended settings"
+        },
+        "data_description": {
+          "extended_settings": "Six settings that change how the inverter sources power — output source priority and mode, charger priority, battery type, PV feeding priority, grid connection function — stay locked unless this is on. Each write still needs confirm: true."
+        }
+      }
+    }
   }
 }

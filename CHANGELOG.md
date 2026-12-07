@@ -6,6 +6,14 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 The baseline is upstream [`keiprojects/solar-of-things-ha-ble`](https://github.com/keiprojects/solar-of-things-ha-ble)
 at **0.1.2**; everything below is what this fork adds on top of it.
 
+## [0.3.2] — 2026-12-07
+
+### Fixed
+
+- The options flow field had no label, so the toggle added in 0.3.0 appeared as the raw key
+  `extended_settings`. `strings.json` and the English translation now describe it, including what the
+  six extended settings are and that each write still needs `confirm: true`.
+
 ## [0.3.1] — 2026-12-07
 
 Packaging only; nothing in the integration changed.
