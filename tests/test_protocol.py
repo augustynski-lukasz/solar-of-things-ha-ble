@@ -178,6 +178,60 @@ def test_refusal_is_never_parsed_as_data():
     assert protocol.parse_h_response("HOP", "NAKss") == {}
     assert protocol.parse_h_response("HINFO", "ACK") == {}
 
+
+
+
+
+# --- frame identity -------------------------------------------------------
+#
+# The logger sometimes answers a request with the frame of the previous one. On
+# 2026-12-07 a HEEP1 block reached the HBAT parser and produced 50 V with a
+# 14200100230 A charging current, i.e. 710 GW of battery power for thirteen
+# seconds. Field count tells the two apart: blocks carry more fields than any
+# telemetry answer.
+
+HEEP1 = "0 050 090 14200100230 011 1 1 0 0 0 010 020 095 050 029.1 027.2 020.2 010 000"
+HEEP2 = "1 022.0 020 022.0 022.5 027.0 0 029.2 060 120 030 0000 0000 05 0000 26.0 95000"
+HOP = "220.8 49.9 264 090 65 45 +01807 0 03600 10+00000"
+HBAT = "02 027.2 095 050 00000 410 101002200000 00000000"
+
+
+def test_block_rejected_when_parsed_as_battery():
+    ok, reason = protocol.frame_matches("HBAT", HEEP1)
+    assert not ok
+    assert "19 fields" in reason
+
+
+def test_block_rejected_when_parsed_as_output():
+    ok, _ = protocol.frame_matches("HOP", HEEP2)
+    assert not ok
+
+
+def test_telemetry_rejected_when_parsed_as_block():
+    assert not protocol.frame_matches("HEEP1", HBAT)[0]
+    assert not protocol.frame_matches("HEEP2", HOP)[0]
+
+
+def test_real_frames_match_their_command():
+    assert protocol.frame_matches("HEEP1", HEEP1)[0]
+    assert protocol.frame_matches("HEEP2", HEEP2)[0]
+    assert protocol.frame_matches("HOP", HOP)[0]
+    assert protocol.frame_matches("HBAT", HBAT)[0]
+    assert protocol.frame_matches("HOP", "(" + HOP)[0], "leading ( is part of a reply"
+
+
+def test_refusal_is_never_an_answer():
+    ok, reason = protocol.frame_matches("HBAT", "NAKss")
+    assert not ok and reason == "refusal"
+    assert not protocol.frame_matches("HBAT", "")[0]
+
+
+def test_unknown_command_is_not_judged():
+    # A command outside the table has no shape to compare against; refusing it
+    # would break anything new that is added later.
+    assert protocol.frame_matches("HXYZ", "1 2 3")[0]
+
+
 if __name__ == "__main__":
     # pytest is not installed everywhere; the tests are plain asserts on purpose.
     failures = 0
@@ -190,4 +244,3 @@ if __name__ == "__main__":
                 failures += 1
                 print(f"FAIL {name}: {exc}")
     raise SystemExit(1 if failures else 0)
-

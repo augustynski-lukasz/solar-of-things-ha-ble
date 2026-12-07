@@ -6,6 +6,30 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 The baseline is upstream [`keiprojects/solar-of-things-ha-ble`](https://github.com/keiprojects/solar-of-things-ha-ble)
 at **0.1.2**; everything below is what this fork adds on top of it.
 
+## [0.3.6] — 2026-12-07
+
+### Fixed
+
+- **A reply is now checked against the command it answers.** The logger sometimes hands back
+  the frame of the previous request a moment late. That is valid ASCII, so it parsed cleanly and
+  produced nonsense: a `HEEP1` block landing in the `HBAT` parser gave 50 V, a 14 200 100 230 A
+  charging current and 710 GW of battery power for thirteen seconds — long enough for long-term
+  statistics to record it and for the 27 V conditions to read a false value. Field count is the
+  discrimination: configuration blocks carry 19, 17 and 15 fields, telemetry at most 12, so neither
+  can pass for the other. A rejected frame is retried once and then dropped, keeping the previous
+  value.
+- A `HEEP1`/`HEEP2` reply with the wrong number of fields no longer parses those fields anyway;
+  the old `>= 10` / `>= 15` guards let a 17-field block be read as `HEEP1`, silently shifting every
+  enum by one position.
+
+### Changed
+
+- **Poll interval 10 s → 30 s, and the five raw configuration frames (identity, type code, BMS
+  limits, `HEEP1`, `HEEP2`) are read every sixth cycle (3 min) instead of every poll.** Twelve
+  frames per poll on a 2400 baud UART behind a Bluetooth bridge is what made the logger fall behind
+  in the first place; the interval is a floor, not a default to tune downwards.
+- New diagnostic sensor **Frames Rejected** counts the frames dropped by that check.
+
 ## [0.3.5] — 2026-12-07
 
 Documentation accuracy; no code change.

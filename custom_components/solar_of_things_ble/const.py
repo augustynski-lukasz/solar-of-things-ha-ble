@@ -7,7 +7,10 @@ CONF_DTU_ID = "dtu_id"
 CONF_MODEL = "model"
 CONF_EXTENDED = "extended_settings"
 
-DEFAULT_POLL_INTERVAL = 10
+# 30 s is a deliberate floor, not a default to tune downwards: one poll is twelve
+# frames on a 2400 baud UART behind the logger, and at 10 s the logger started
+# answering requests with the frame of a previous one (see frame_matches()).
+DEFAULT_POLL_INTERVAL = 30
 
 SERVICE_UUID = "0000fee7-0000-1000-8000-00805f9b34fb"
 WRITE_UUID = "0000fed5-0000-1000-8000-00805f9b34fb"

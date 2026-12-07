@@ -178,6 +178,55 @@ def is_refusal(text: str) -> bool:
     return stripped.startswith(("NAK", "ACK"))
 
 
+# A reply can belong to the previous command. The logger sometimes emits the answer
+# to an earlier request a moment late, so a parser occasionally receives ASCII that
+# is perfectly readable but answers a different question. Parsed as HBAT, a HEEP1
+# block produced 50 V, a 14 200 100 230 A charging current and therewith 710 GW of
+# battery power on 2026-12-07 — for thirteen seconds, long enough for the statistics
+# to record it and for the 27 V conditions to read a false value.
+#
+# Every frame is therefore checked against the shape of the command it should answer
+# before a single field is used. Field count carries the discrimination on its own:
+# the configuration blocks are 19, 17 and 15 fields, telemetry answers at most 12,
+# so a block can never pass as telemetry or the other way round.
+_FRAME_SHAPES: dict[str, tuple[int, int]] = {
+    "HSTS": (1, 12),
+    "HGRID": (6, 12),
+    "HOP": (6, 12),
+    "HBAT": (6, 12),
+    "HPV": (3, 12),
+    "HTEMP": (4, 12),
+    "HGEN": (3, 12),
+    "HBMS1": (4, 12),
+    "HIMSG1": (2, 6),
+    "QPRTL": (1, 2),
+    "HEEP1": (19, 19),
+    "HEEP2": (17, 17),
+    "HEEP3": (15, 15),
+}
+
+
+def frame_matches(command: str, response: str) -> tuple[bool, str]:
+    """Whether ``response`` can be the answer to ``command``.
+
+    Returns ``(True, "")`` or ``(False, reason)``. A refusal is not an answer: it
+    has to be retried, not parsed.
+    """
+    text = (response or "").strip()
+    if not text:
+        return False, "empty"
+    if is_refusal(text):
+        return False, "refusal"
+    shape = _FRAME_SHAPES.get(command)
+    if shape is None:
+        return True, ""
+    low, high = shape
+    count = len(text.lstrip("(").split())
+    if low <= count <= high:
+        return True, ""
+    return False, f"{count} fields, expected {low}-{high}"
+
+
 def parse_h_response(command: str, response: str) -> dict[str, Any]:
     """Decode useful fields from one H-family response."""
     if is_refusal(response):

@@ -27,6 +27,7 @@ from .protocol import (
     extract_serial_response,
     finalise_telemetry,
     fragment_payload,
+    frame_matches,
     parse_h_response,
 )
 
@@ -67,6 +68,8 @@ class SolarOfThingsBLEClient:
         self._rx_total: int | None = None
         self._req_mode: str | None = None
         self._last_values: dict[str, Any] = {}
+        self._rejected_frames = 0
+        self._poll_cycle = 0
 
     def _disconnected(self, _client: BleakClient) -> None:
         _LOGGER.debug("Solar of Things BLE device %s disconnected", self.address)
@@ -416,35 +419,41 @@ class SolarOfThingsBLEClient:
         await asyncio.sleep(0.4)
         return await self._send_read(command, cmd_no)
 
-    async def async_poll(self) -> dict[str, Any]:
-        """Poll decoded telemetry, or run the keyless application-level probe."""
-        if not self.aes_key:
-            return await self.async_probe()
+    def _frame_ok(self, command: str, text: str) -> bool:
+        """Check that a reply belongs to the command, counting the ones that do not."""
+        ok, reason = frame_matches(command, text)
+        if not ok:
+            self._rejected_frames += 1
+            _LOGGER.debug("%s reply rejected: %s", command, reason)
+        return ok
 
-        # Sticky telemetry: a command that fails in this cycle keeps its previous
-        # value instead of publishing 'unknown' and repainting the history with a
-        # gap, which is what a dropped BLE link produces on its own.
-        values: dict[str, Any] = dict(self._last_values)
-        try:
-            for command, cmd_no in READ_COMMANDS:
-                try:
-                    raw = await self._read_with_reconnect(command, cmd_no)
-                    _LOGGER.debug("%s -> %s", command, raw)
-                    values.update(parse_h_response(command, raw))
-                except SolarOfThingsBLEError as err:
-                    # A single rejected record must not blank every sensor: some
-                    # firmwares omit individual commands (HGEN on the SMT family
-                    # answers, HTEMP may not on others).
-                    _LOGGER.debug("Command %s failed: %s", command, err)
-        except Exception:
-            await self.async_disconnect()
-            raise
+    async def _read_checked(self, command: str, cmd_no: str) -> str | None:
+        """Read one command and make sure the answer actually belongs to it.
 
+        The logger occasionally hands back the frame of the previous request, which
+        is valid ASCII but answers another question — parsed as HBAT, a HEEP1 block
+        once produced 50 V and a 14-billion-amp charging current. One retry covers
+        it: a stale frame is a leftover, not a state the logger settles into.
+        """
+        for attempt in (1, 2):
+            raw = await self._read_with_reconnect(command, cmd_no)
+            ok, reason = frame_matches(command, raw)
+            if ok:
+                return raw
+            self._rejected_frames += 1
+            _LOGGER.debug(
+                "%s answered by another frame (%s), attempt %d", command, reason, attempt
+            )
+            await asyncio.sleep(0.3)
+        return None
+
+    async def _read_config(self, values: dict[str, Any]) -> None:
+        """Read the raw frames that carry identity and configuration."""
         # Identity: this firmware has no named CmdNo for HIMSG1, so read it raw.
         try:
             info = await self.async_send_raw("48494d5347310d", cmd_no="hR6Y")  # HIMSG1
             parts = [] if is_refusal(info) else info.strip().lstrip("(").split()
-            if len(parts) >= 2:
+            if len(parts) >= 2 and self._frame_ok("HIMSG1", str(info)):
                 values["software_version"] = parts[0]
                 values["software_date"] = parts[1]
                 if len(parts) > 2:
@@ -456,7 +465,7 @@ class SolarOfThingsBLEClient:
         # HBMS1 carries the BMS limits, which are otherwise invisible locally.
         try:
             dtype = await self.async_send_raw(b"QPRTL\r".hex().upper(), cmd_no="SUCV")
-            if dtype and not is_refusal(dtype):
+            if dtype and not is_refusal(dtype) and self._frame_ok("QPRTL", str(dtype)):
                 values["device_type"] = dtype.strip().lstrip("(").strip()
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("QPRTL read failed: %s", err)
@@ -464,7 +473,7 @@ class SolarOfThingsBLEClient:
         try:
             bms = await self.async_send_raw(b"HBMS1\r".hex().upper(), cmd_no="Yavb")
             parts = bms.strip().lstrip("(").split() if bms and not is_refusal(bms) else []
-            if len(parts) >= 6:
+            if len(parts) >= 6 and self._frame_ok("HBMS1", str(bms)):
                 def _num(text: str) -> float | str:
                     try:
                         return round(float(text), 1)
@@ -483,7 +492,7 @@ class SolarOfThingsBLEClient:
         try:
             heep1 = await self.async_send_raw(b"HEEP1\r".hex().upper(), cmd_no="93VQ")
             parts = heep1.strip().lstrip("(").split() if heep1 and not is_refusal(heep1) else []
-            if len(parts) >= 10:
+            if parts and self._frame_ok("HEEP1", str(heep1)):
                 packed, freq = parts[3], parts[4]
                 values["output_source_priority"] = ENUM_LABELS["output_source_priority"].get(
                     parts[0], parts[0]
@@ -521,7 +530,7 @@ class SolarOfThingsBLEClient:
         try:
             heep2 = await self.async_send_raw(b"HEEP2\r".hex().upper(), cmd_no="dHrK")
             parts = heep2.strip().lstrip("(").split() if heep2 and not is_refusal(heep2) else []
-            if len(parts) >= 15:
+            if parts and self._frame_ok("HEEP2", str(heep2)):
                 values["equalization_enable"] = "On" if parts[6] == "1" else "Off"
                 values["ac_charging_window"] = _window(parts[11])
                 values["output_window"] = _window(parts[12])
@@ -529,6 +538,43 @@ class SolarOfThingsBLEClient:
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("HEEP2 read failed: %s", err)
 
+
+    async def async_poll(self) -> dict[str, Any]:
+        """Poll decoded telemetry, or run the keyless application-level probe."""
+        if not self.aes_key:
+            return await self.async_probe()
+
+        # Sticky telemetry: a command that fails in this cycle keeps its previous
+        # value instead of publishing 'unknown' and repainting the history with a
+        # gap, which is what a dropped BLE link produces on its own.
+        values: dict[str, Any] = dict(self._last_values)
+        try:
+            for command, cmd_no in READ_COMMANDS:
+                try:
+                    raw = await self._read_checked(command, cmd_no)
+                    if raw is None:
+                        continue
+                    _LOGGER.debug("%s -> %s", command, raw)
+                    values.update(parse_h_response(command, raw))
+                except SolarOfThingsBLEError as err:
+                    # A single rejected record must not blank every sensor: some
+                    # firmwares omit individual commands (HGEN on the SMT family
+                    # answers, HTEMP may not on others).
+                    _LOGGER.debug("Command %s failed: %s", command, err)
+        except Exception:
+            await self.async_disconnect()
+            raise
+
+        # Configuration blocks change when someone changes them, not every cycle:
+        # reading all five raw commands on each poll is what made the logger fall
+        # behind at a ten-second interval. They are refreshed every sixth cycle.
+        self._poll_cycle += 1
+        read_config_blocks = self._poll_cycle == 1 or self._poll_cycle % 6 == 0
+
+        if read_config_blocks:
+            await self._read_config(values)
+
+        values["rejected_frames"] = self._rejected_frames
         self._last_values = dict(values)
         values["ble_connected"] = True
         values["probe_status"] = "decoded"

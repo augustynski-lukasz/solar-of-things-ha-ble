@@ -168,6 +168,13 @@ SENSORS: tuple[SolarBLESensorDescription, ...] = (
         icon="mdi:clock-outline",
     ),
     SolarBLESensorDescription(
+        key="rejected_frames",
+        name="Frames Rejected",
+        icon="mdi:alert-decagram-outline",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+    ),
+    SolarBLESensorDescription(
         key="probe_response_bytes",
         name="BLE Probe Response Bytes",
         icon="mdi:message-reply-text-outline",
