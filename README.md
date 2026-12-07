@@ -173,6 +173,12 @@ response_variable: easun_config
 confirmed against the vendor cloud gets a name, anything still unidentified appears under
 `_undecoded` by index rather than being guessed.
 
+Device calls are rate limited in code: **at most 6 per minute** (`RATE_LIMIT_PER_MINUTE`), because the
+logger handles a single BLE connection at a time and starts refusing when calls arrive back to back.
+A refused call returns a message naming the limit and the seconds to wait, instead of an opaque 500.
+The EEPROM budget (one write per cycle, ≥20 min apart, ≤20/day) is a separate rule that stays in the
+automation.
+
 Every write follows the same procedure: snapshot `HSTS`/`HEEP1`/`HEEP2`/`HEEP3` → refuse when a block
 is unreadable → validate the range, the step and the cross-field invariants (`CV > float > cut-off`,
 `return-to-mains < return-to-battery`) → send `<CMD><VALUE>` + CRC-16/XMODEM → require `ACK` → re-read

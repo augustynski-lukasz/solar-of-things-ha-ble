@@ -55,6 +55,12 @@ BLOCKS = tuple(BLOCK_SHAPE)
 
 WRITE_COOLDOWN_S = 60
 
+# The logger handles a single BLE connection at a time and starts refusing when
+# calls arrive back to back, so every device-touching service call is rate limited
+# independently of the EEPROM budget (which belongs to the automation).
+RATE_LIMIT_PER_MINUTE = 6
+RATE_LIMIT_WINDOW_S = 60.0
+
 
 @dataclass(frozen=True)
 class Setting:
@@ -274,8 +280,23 @@ def _validate(name: str, value: float, snapshot: dict[str, list[str]],
     return command_value, (minimum, maximum, step, max_delta)
 
 
+def _check_rate_limit(hass: HomeAssistant) -> None:
+    """Refuse more than RATE_LIMIT_PER_MINUTE device calls per minute."""
+    window: list[float] = hass.data.setdefault(f"{DOMAIN}_rate_window", [])
+    now = time.monotonic()
+    window[:] = [stamp for stamp in window if now - stamp < RATE_LIMIT_WINDOW_S]
+    if len(window) >= RATE_LIMIT_PER_MINUTE:
+        wait = RATE_LIMIT_WINDOW_S - (now - window[0])
+        raise HomeAssistantError(
+            f"Rate limit: at most {RATE_LIMIT_PER_MINUTE} device calls per minute "
+            f"(the logger handles one BLE connection at a time). Retry in {wait:.0f} s."
+        )
+    window.append(now)
+
+
 async def _handle_write(call: ServiceCall) -> dict[str, Any]:
     hass: HomeAssistant = call.hass
+    _check_rate_limit(hass)
     name = str(call.data["setting"])
     if name not in SETTINGS:
         raise HomeAssistantError(f"Unknown setting {name!r}. Known: {', '.join(sorted(SETTINGS))}")
@@ -377,7 +398,14 @@ async def _do_write(hass, entry, client, setting, name, value, dry_run, guard, c
         _LOGGER.info("%s: %s -> %s (verified)", name, current_text, command_value)
         return {"changed": True, **plan, "ack": reply}
     except SolarOfThingsBLEError as err:
-        raise HomeAssistantError(f"BLE transport error: {err}") from err
+        raise HomeAssistantError(
+            f"BLE transport error while writing {name}: {err}. The logger accepts one "
+            "connection at a time — space write calls out and retry."
+        ) from err
+    except Exception as err:  # noqa: BLE001 - bleak timeouts and gatt errors land here
+        raise HomeAssistantError(
+            f"Unexpected error while writing {name}: {type(err).__name__}: {err}"
+        ) from err
     finally:
         await client.async_disconnect()
 
@@ -394,6 +422,7 @@ async def _handle_set_charge_current(call: ServiceCall) -> dict[str, Any]:
 async def _handle_send_raw(call: ServiceCall) -> dict[str, Any]:
     """Diagnostics: push an arbitrary frame, return whatever comes back."""
     hass: HomeAssistant = call.hass
+    _check_rate_limit(hass)
     client = SolarOfThingsBLEClient(
         hass, str(call.data["address"]).upper(), derive_key(call.data["dtu_id"])
     )
@@ -453,6 +482,7 @@ SCHEMA_RAW = vol.Schema(
 async def _handle_send_envelope(call: ServiceCall) -> dict[str, Any]:
     """Diagnostics: send a custom envelope (cmd_type + payload) and return the reply."""
     hass: HomeAssistant = call.hass
+    _check_rate_limit(hass)
     entry, client = await _client_for(hass, call.data.get("entry_id"))
     payload = call.data.get("payload") or {}
     if isinstance(payload, str):
@@ -477,6 +507,7 @@ async def _handle_send_envelope(call: ServiceCall) -> dict[str, Any]:
 async def _handle_read_config(call: ServiceCall) -> dict[str, Any]:
     """Return the whole configuration, decoded into named fields."""
     hass: HomeAssistant = call.hass
+    _check_rate_limit(hass)
     entry, client = await _client_for(hass, call.data.get("entry_id"))
     try:
         blocks = {name: " ".join(await _read_block(client, name)) for name in BLOCKS}
