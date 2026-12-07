@@ -524,6 +524,10 @@ async def _do_write(hass, entry, client, setting, name, value, dry_run, guard, c
         hass.data.get(PENDING_KEY, {}).pop(entry.entry_id, None)
         _LOGGER.info("%s: %s -> %s (verified)", name, current_text, command_value)
         return {"changed": True, **plan, "ack": reply}
+    except HomeAssistantError:
+        # Our own refusals (range, invariant, tier, dangerous) must reach the caller
+        # verbatim; wrapping them in "Unexpected error" hides the reason.
+        raise
     except SolarOfThingsBLEError as err:
         raise HomeAssistantError(
             f"BLE transport error while writing {name}: {err}. The logger accepts one "
