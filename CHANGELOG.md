@@ -6,6 +6,23 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 The baseline is upstream [`keiprojects/solar-of-things-ha-ble`](https://github.com/keiprojects/solar-of-things-ha-ble)
 at **0.1.2**; everything below is what this fork adds on top of it.
 
+## [0.3.7] — 2026-12-07
+
+### Fixed
+
+- **The `HTEMP` frame was read from the wrong end, so every temperature was wrong.** The layout is
+  `pv, inverter, boost, transformer, max, fan1, fan2`, not `inverter, boost, transformer, pv, fan1,
+  fan2` — the maximum temperature sits between the transformer and the fans. Read from index 0 as
+  "inverter", a 25 °C inverter showed as **13 °C**, the boost as 26 °C and the first fan as a
+  temperature. Checked field by field against the portal's own values
+  (`deviceState/simple/state/latest/v1`) at one moment on 2026-12-07.
+- The test carried a hand-made frame built around the wrong order, which is why it kept passing;
+  it now uses a real captured frame and the seven values it produces.
+
+### Added
+
+- **Max Temperature** sensor, which the frame carries at index 4 and the portal shows.
+
 ## [0.3.6] — 2026-12-07
 
 ### Fixed

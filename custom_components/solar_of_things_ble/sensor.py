@@ -300,6 +300,11 @@ SENSORS: tuple[SolarBLESensorDescription, ...] = (
         native_unit_of_measurement=UnitOfTemperature.CELSIUS, state_class=SensorStateClass.MEASUREMENT,
     ),
     SolarBLESensorDescription(
+        key="max_temperature_c", name="Max Temperature", device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS, state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SolarBLESensorDescription(
         key="fan_1_speed_percent", name="Fan 1 Speed", native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT, icon="mdi:fan",
     ),
