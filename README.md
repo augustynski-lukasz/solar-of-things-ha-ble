@@ -169,9 +169,8 @@ response_variable: easun_config
 # easun_config.decoded.HEEP3.restart_voltage_after_low_power_v -> 26.5
 ```
 
-`read_config` returns the raw blocks plus `config_map`'s decoding: every field whose meaning was
-confirmed against the vendor cloud gets a name, anything still unidentified appears under
-`_undecoded` by index rather than being guessed.
+`read_config` returns the raw blocks plus `config_map`'s decoding: every field whose meaning is known
+gets a name, anything still unidentified appears under `_undecoded` by index rather than being guessed.
 
 Device work is **queued, not refused**: one BLE session at a time, with at least 10 s between calls
 (`DEVICE_MIN_INTERVAL_S`) and a queue depth of 12. A write issued while a poll is running simply waits
