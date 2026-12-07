@@ -6,6 +6,28 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 The baseline is upstream [`keiprojects/solar-of-things-ha-ble`](https://github.com/keiprojects/solar-of-things-ha-ble)
 at **0.1.2**; everything below is what this fork adds on top of it.
 
+## [0.3.3] — 2026-12-07
+
+First release that passes `hassfest` and the HACS validation workflow.
+
+### Fixed
+
+- `manifest.json` carried a `homeassistant` key, which is not valid there — the minimum core version
+  belongs in `hacs.json`. hassfest rejected the whole manifest with
+  `not a valid option at 'homeassistant'`. The key was inherited from upstream, which does not run
+  the validator.
+- The integration registers five services but shipped no `services.yaml`, so hassfest failed with
+  `Registers services but has no services.yaml`. The file now describes every field, and the
+  `setting` selector lists all 39 allow-listed names.
+- `async_setup` had no `CONFIG_SCHEMA`, which hassfest reports as a warning; it now declares
+  `cv.config_entry_only_config_schema`.
+
+### Added
+
+- Brand assets (`brand/icon.png`, `brand/logo.png`) so HACS does not fall back to the Home Assistant
+  brands repository.
+- Repository description, topics and issues, which the HACS validation requires.
+
 ## [0.3.2] — 2026-12-07
 
 ### Fixed

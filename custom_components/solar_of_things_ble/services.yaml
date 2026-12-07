@@ -1,0 +1,194 @@
+# Services offered by this integration. Field definitions only: validation and the
+# allow-list live in services.py, this file is what Home Assistant shows in the UI.
+write_setting:
+  name: Write a setting
+  description: Change one allow-listed inverter setting, then read the field back to confirm it.
+  fields:
+    setting:
+      name: Setting
+      description: >-
+        Which setting to change. Ranges, steps and the per-write delta are enforced by the
+        integration; the full table is in docs/PROTOCOL.md.
+      required: true
+      selector:
+        select:
+          options:
+              - backlight
+              - battery_type
+              - bms_auto_start_soc
+              - bms_enable
+              - bms_low_power_soc
+              - bms_return_to_battery_soc
+              - bms_return_to_mains_soc
+              - buzzer
+              - charge_current_mains
+              - charge_current_total
+              - charger_priority
+              - discharge_current_limit
+              - display_returns_home
+              - dual_output_mode
+              - equalization_interval
+              - equalization_mode
+              - equalization_time
+              - equalization_timeout
+              - equalization_voltage
+              - grid_connected_power_limit
+              - grid_connection_function
+              - grid_working_range
+              - input_source_prompt
+              - output_mode
+              - output_source_priority
+              - overload_auto_restart
+              - overload_to_bypass
+              - overtemperature_auto_restart
+              - pv_energy_feeding_priority
+              - second_output_off_soc
+              - second_output_restore_delay
+              - second_output_shutdown_voltage
+              - second_output_voltage
+              - voltage_alarm
+              - voltage_cv
+              - voltage_float
+              - voltage_low_cutoff
+              - voltage_return_to_battery
+              - voltage_return_to_mains
+    value:
+      name: Value
+      description: The target value, in the unit the setting uses (V, A, %, min, days or an enum number).
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 5000
+          step: 0.1
+          mode: box
+    dry_run:
+      name: Dry run
+      description: Validate and report what would be written, without touching the inverter.
+      default: false
+      selector:
+        boolean:
+    confirm:
+      name: Confirm
+      description: Required for settings that change charging behaviour.
+      default: false
+      selector:
+        boolean:
+    allow_extended:
+      name: Allow extended
+      description: >-
+        Unlock the six settings that change how the inverter sources power. The same switch
+        exists as an integration option; either one works.
+      default: false
+      selector:
+        boolean:
+    entry_id:
+      name: Config entry
+      description: Only needed when more than one logger is configured.
+      selector:
+        text:
+
+set_charge_current:
+  name: Set charge current
+  description: Convenience alias for write_setting with setting=charge_current_total.
+  fields:
+    value:
+      name: Current
+      description: Maximum total charging current in amperes.
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 120
+          step: 1
+          mode: slider
+    entry_id:
+      name: Config entry
+      selector:
+        text:
+
+read_config:
+  name: Read configuration
+  description: Return the four configuration blocks plus a decoded view of every field we can name.
+  fields:
+    entry_id:
+      name: Config entry
+      selector:
+        text:
+
+send_raw:
+  name: Send a raw frame
+  description: >-
+    Diagnostics only. Sends a serial frame through the BLE tunnel and returns the reply. Never
+    call this from an automation — it bypasses the allow-list entirely.
+  fields:
+    address:
+      name: BLE address
+      required: true
+      selector:
+        text:
+    dtu_id:
+      name: DTU ID
+      required: true
+      selector:
+        text:
+    req:
+      name: Request
+      description: Hex-encoded frame, including the checksum and the trailing 0D.
+      required: true
+      selector:
+        text:
+    cmd_no:
+      name: Command number
+      description: Leave as the placeholder so the bridge forwards the frame verbatim.
+      default: ABCD
+      selector:
+        text:
+    timeout:
+      name: Timeout
+      default: 20
+      selector:
+        number:
+          min: 5
+          max: 60
+          step: 1
+          unit_of_measurement: s
+    full:
+      name: Return the envelope
+      default: false
+      selector:
+        boolean:
+
+send_envelope:
+  name: Send a BLE envelope
+  description: >-
+    Diagnostics only. Sends a custom envelope (cmd_type + payload) to the logger and returns
+    whatever comes back, which on this firmware is the cached status frame.
+  fields:
+    cmd_type:
+      name: Command type
+      required: true
+      selector:
+        text:
+    payload:
+      name: Payload
+      selector:
+        object:
+    cmd_no:
+      name: Command number
+      default: ABCD
+      selector:
+        text:
+    timeout:
+      name: Timeout
+      default: 15
+      selector:
+        number:
+          min: 5
+          max: 60
+          step: 1
+          unit_of_measurement: s
+    entry_id:
+      name: Config entry
+      selector:
+        text:

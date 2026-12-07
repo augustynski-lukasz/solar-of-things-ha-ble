@@ -1,7 +1,7 @@
 {
   "domain": "solar_of_things_ble",
   "name": "Solar of Things BLE",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "codeowners": [
     "@keiprojects",
     "@augustynski-lukasz"
@@ -11,7 +11,6 @@
   "issue_tracker": "https://github.com/augustynski-lukasz/solar-of-things-ha-ble/issues",
   "integration_type": "device",
   "iot_class": "local_polling",
-  "homeassistant": "2026.6.0",
   "dependencies": [
     "bluetooth_adapters"
   ],

@@ -4,6 +4,7 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 
 from .ble import SolarOfThingsBLEClient
 from .const import CONF_ADDRESS, CONF_AES_KEY, CONF_DTU_ID, DOMAIN
@@ -12,6 +13,9 @@ from .protocol import derive_key, normalise_key
 from .services import async_setup_services
 
 PLATFORMS = [Platform.SENSOR]
+
+# Everything is configured through the config entry; hassfest wants this declared.
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
