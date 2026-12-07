@@ -320,8 +320,11 @@ write inside `HEEP2[16] = 95000`, which looks like the second output's capacity 
 and the discharge time in the last three. Until that is bisected they stay out of the allow-list, since
 a write that cannot be verified must not be exposed.
 
-`^S???ACCT0` and `^S???PLST0` are answered `NAKss`, so the charge and feed-in windows do not take that
-form on this firmware.
+The charge and feed-in windows were tried in seven forms — `^S???ACCT0`, `ACCT0`, `ACCT00`,
+`ACCT0000`, `ACCT000000`, `^S001ACCT0`, `PLST0`, `^S001PLST0` — and every one is answered `NAKss`
+(repeating `ACCT0` three times gave the same answer, so the single silence seen first was a timeout).
+The `^S???` prefix in the upstream notes is a placeholder for the device address, not literal text, and
+this firmware does not accept the window commands under either spelling. They are not reachable here.
 
 Widths that differ from the obvious guess and cost a `NAKss` when missed: `PGFP` takes **five** digits
 (`PGFP03600`), `PDSRS` and `PDDLYT` take three, `PDDCGT` four.
