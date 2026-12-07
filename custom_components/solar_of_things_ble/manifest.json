@@ -1,13 +1,14 @@
 {
   "domain": "solar_of_things_ble",
   "name": "Solar of Things BLE",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "codeowners": [
-    "@keiprojects"
+    "@keiprojects",
+    "@augustynski-lukasz"
   ],
   "config_flow": true,
-  "documentation": "https://github.com/keiprojects/solar-of-things-ha-ble",
-  "issue_tracker": "https://github.com/keiprojects/solar-of-things-ha-ble/issues",
+  "documentation": "https://github.com/augustynski-lukasz/solar-of-things-ha-ble",
+  "issue_tracker": "https://github.com/augustynski-lukasz/solar-of-things-ha-ble/issues",
   "integration_type": "device",
   "iot_class": "local_polling",
   "homeassistant": "2026.6.0",

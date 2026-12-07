@@ -14,7 +14,7 @@ See [`CHANGELOG.md`](CHANGELOG.md) for what changed between versions.
 
 ## Current status
 
-**v0.3.0 — read and guarded write, verified on one machine**
+**v0.3.1 — read and guarded write, verified on one machine**
 
 Built and verified on an **EASUN SMT-4KW-24V-WIFI** with an RWB1 logger (`V1.44.5_SolarV63`) behind an
 ESPHome `bluetooth_proxy`. No extra hardware, no cloud, no vendor app.
@@ -56,7 +56,7 @@ The capture also shows the same 216-byte application request being sent as many 
 
 1. Open **HACS → Integrations**.
 2. Open **Solar of Things BLE**.
-3. Update/redownload to **v0.3.0**.
+3. Update/redownload to **v0.3.1**.
 4. Restart Home Assistant.
 5. Go to **Settings → Devices & services**.
 6. Use the automatically discovered **Solar of Things BLE** device, or add the integration manually.

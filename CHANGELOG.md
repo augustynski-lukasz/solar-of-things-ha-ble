@@ -6,6 +6,20 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 The baseline is upstream [`keiprojects/solar-of-things-ha-ble`](https://github.com/keiprojects/solar-of-things-ha-ble)
 at **0.1.2**; everything below is what this fork adds on top of it.
 
+## [0.3.1] — 2026-12-07
+
+Packaging only; nothing in the integration changed.
+
+### Changed
+
+- `manifest.json` now points at this repository for `documentation` and `issue_tracker`, and lists both
+  the upstream author and this fork's maintainer as code owners — bug reports no longer land upstream
+  when they belong here.
+- `hacs.json` declares the minimum Home Assistant version, so an unsupported core is refused at
+  install time instead of failing at runtime.
+- Added `hassfest` and HACS validation workflows, which check the manifest and the HACS requirements
+  on every push.
+
 ## [0.3.0] — 2026-12-07
 
 Read and guarded write, verified on an EASUN SMT-4KW-24V-WIFI (24 V) with an RWB1 logger.
