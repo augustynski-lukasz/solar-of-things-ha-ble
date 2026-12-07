@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 import logging
 import time
 from dataclasses import dataclass
@@ -60,6 +61,12 @@ WRITE_COOLDOWN_S = 60
 # independently of the EEPROM budget (which belongs to the automation).
 RATE_LIMIT_PER_MINUTE = 6
 RATE_LIMIT_WINDOW_S = 60.0
+
+# Writes are queued instead of refused: one BLE session at a time, at least
+# DEVICE_MIN_INTERVAL_S apart, with a bounded queue so a stuck link cannot pile up
+# requests forever.
+DEVICE_MIN_INTERVAL_S = 10.0
+MAX_QUEUED_CALLS = 12
 
 
 @dataclass(frozen=True)
@@ -294,9 +301,36 @@ def _check_rate_limit(hass: HomeAssistant) -> None:
     window.append(now)
 
 
+
+@asynccontextmanager
+async def _device_slot(hass: HomeAssistant):
+    """Serialise device work and keep successive calls DEVICE_MIN_INTERVAL_S apart.
+
+    Callers wait their turn in FIFO order instead of failing, which is what the
+    automations want: a write issued at the same moment as a poll simply runs a
+    few seconds later.
+    """
+    lock: asyncio.Lock = hass.data.setdefault(f"{DOMAIN}_device_lock", asyncio.Lock())
+    queued: list[int] = hass.data.setdefault(f"{DOMAIN}_device_queue", [0])
+    if queued[0] >= MAX_QUEUED_CALLS:
+        raise HomeAssistantError(
+            f"Too many device calls queued ({MAX_QUEUED_CALLS}); try again in a moment."
+        )
+    queued[0] += 1
+    try:
+        async with lock:
+            last: list[float] = hass.data.setdefault(f"{DOMAIN}_device_last", [0.0])
+            gap = DEVICE_MIN_INTERVAL_S - (time.monotonic() - last[0])
+            if gap > 0:
+                await asyncio.sleep(gap)
+            last[0] = time.monotonic()
+            yield
+    finally:
+        queued[0] = max(0, queued[0] - 1)
+
+
 async def _handle_write(call: ServiceCall) -> dict[str, Any]:
     hass: HomeAssistant = call.hass
-    _check_rate_limit(hass)
     name = str(call.data["setting"])
     if name not in SETTINGS:
         raise HomeAssistantError(f"Unknown setting {name!r}. Known: {', '.join(sorted(SETTINGS))}")
@@ -310,9 +344,8 @@ async def _handle_write(call: ServiceCall) -> dict[str, Any]:
     if not dry_run and time.monotonic() - guard.get(entry.entry_id, 0.0) < WRITE_COOLDOWN_S:
         raise HomeAssistantError(f"Refusing to write again within {WRITE_COOLDOWN_S} s")
 
-    # The dongle accepts a single BLE client: two service calls at the same time
-    # used to collide and surface as an opaque 500.
-    async with lock:
+    # One BLE session at a time, paced; queued callers wait instead of failing.
+    async with _device_slot(hass):
         return await _do_write(hass, entry, client, setting, name, value, dry_run, guard, call)
 
 
@@ -507,8 +540,15 @@ async def _handle_send_envelope(call: ServiceCall) -> dict[str, Any]:
 async def _handle_read_config(call: ServiceCall) -> dict[str, Any]:
     """Return the whole configuration, decoded into named fields."""
     hass: HomeAssistant = call.hass
-    _check_rate_limit(hass)
     entry, client = await _client_for(hass, call.data.get("entry_id"))
+    try:
+        async with _device_slot(hass):
+            return await _read_config_body(entry, client)
+    finally:
+        await client.async_disconnect()
+
+
+async def _read_config_body(entry, client) -> dict[str, Any]:
     try:
         blocks = {name: " ".join(await _read_block(client, name)) for name in BLOCKS}
         return {
@@ -518,8 +558,6 @@ async def _handle_read_config(call: ServiceCall) -> dict[str, Any]:
         }
     except SolarOfThingsBLEError as err:
         raise HomeAssistantError(f"BLE transport error: {err}") from err
-    finally:
-        await client.async_disconnect()
 
 
 async def async_setup_services(hass: HomeAssistant) -> None:

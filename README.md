@@ -173,11 +173,11 @@ response_variable: easun_config
 confirmed against the vendor cloud gets a name, anything still unidentified appears under
 `_undecoded` by index rather than being guessed.
 
-Device calls are rate limited in code: **at most 6 per minute** (`RATE_LIMIT_PER_MINUTE`), because the
-logger handles a single BLE connection at a time and starts refusing when calls arrive back to back.
-A refused call returns a message naming the limit and the seconds to wait, instead of an opaque 500.
-The EEPROM budget (one write per cycle, ≥20 min apart, ≤20/day) is a separate rule that stays in the
-automation.
+Device work is **queued, not refused**: one BLE session at a time, with at least 10 s between calls
+(`DEVICE_MIN_INTERVAL_S`) and a queue depth of 12. A write issued while a poll is running simply waits
+its turn — which is what an automation wants — instead of failing or racing the logger. Beyond 12
+waiting calls the service answers with a clear "too many queued" message. The EEPROM budget (one write
+per cycle, ≥20 min apart, ≤20/day) stays in the automation, where it belongs.
 
 Every write follows the same procedure: snapshot `HSTS`/`HEEP1`/`HEEP2`/`HEEP3` → refuse when a block
 is unreadable → validate the range, the step and the cross-field invariants (`CV > float > cut-off`,

@@ -419,10 +419,11 @@ Grid Connection / System / Time synchronization) and translates them into serial
 Those translations are the only remaining unknown, and they can only be observed by tapping the
 dongle's UART while the cloud changes a setting.
 
-**One BLE connection at a time, and a rate limit.** Firing service calls back to back makes the logger
-refuse the second connection, which surfaces as a transport error rather than a protocol answer, so the
-integration caps device calls at 6 per minute and reports the wait time. Space invocations out; the
-daily EEPROM budget is enforced separately by the automation.
+**One BLE connection at a time — serialise, do not refuse.** Firing service calls back to back makes the
+logger refuse the second connection, which surfaces as a transport error rather than a protocol answer.
+The integration therefore runs device work through a queue: one session at a time, at least 10 s apart,
+depth 12. Callers wait instead of failing, so a write that lands during a poll just runs a few seconds
+later; the daily EEPROM budget is enforced separately by the automation.
 
 **The dongle sometimes answers the previous question.** A read issued right after another frame can
 come back with the earlier command's payload (a `HEEP1` request returning `HGEN` data) or with a
