@@ -320,6 +320,23 @@ write inside `HEEP2[16] = 95000`, which looks like the second output's capacity 
 and the discharge time in the last three. Until that is bisected they stay out of the allow-list, since
 a write that cannot be verified must not be exposed.
 
+### Where the schedule actually lives
+
+The windows behave differently from every other setting because they are **not** an inverter setting.
+On WiFi kits the logger keeps the schedule in its own flash, syncs time from the server, and at the
+appointed hour sends ordinary commands to the inverter (`PCPxx`); `^SnnnACCT` / `^SnnnDAT` are part of
+the cloud/logger dialect, not of the inverter's command table.
+
+That explains the measurements without appealing to a firmware quirk: our bytes travel the BLE→UART
+bridge straight to the inverter, so an `^S` frame never reaches the logger's own parser. The inverter
+answers `NAKss` because it has no such command — which is also why `DAT` is refused while `PCVV`,
+`PCP01`, `MUCHGC050` and `MNCHGC050` are accepted. Writes to the window are therefore possible only
+through the vendor's link, and the integration keeps them read-only.
+
+A prediction worth checking: when the window fires, the inverter should show a **charger-priority
+change** (`HEEP1[4]`), not a schedule write. If that is what appears at 00:00, the model above is
+confirmed on hardware.
+
 ### Framing: this unit speaks bare ASCII, not PI17/PI18
 
 EASUN's hybrid family is often described with the `^Snnn` framing, where `nnn` is a three-digit
