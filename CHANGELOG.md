@@ -6,6 +6,15 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 The baseline is upstream [`keiprojects/solar-of-things-ha-ble`](https://github.com/keiprojects/solar-of-things-ha-ble)
 at **0.1.2**; everything below is what this fork adds on top of it.
 
+## [0.3.8] — 2026-12-07
+
+### Changed
+
+- **Transformer Temperature is hidden by default.** The value is real and in the frame, but the
+  vendor's own attribute grouping never renders it in the portal or the app, and on this unit it
+  reads a flat 1 °C — an unconnected sensor rather than a measurement. It stays available as a
+  diagnostic entity for anyone who enables it.
+
 ## [0.3.7] — 2026-12-07
 
 ### Fixed
