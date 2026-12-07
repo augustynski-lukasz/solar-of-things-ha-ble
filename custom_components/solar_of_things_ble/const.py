@@ -3,6 +3,9 @@
 DOMAIN = "solar_of_things_ble"
 CONF_ADDRESS = "address"
 CONF_AES_KEY = "aes_key"
+CONF_DTU_ID = "dtu_id"
+CONF_MODEL = "model"
+CONF_EXTENDED = "extended_settings"
 
 DEFAULT_POLL_INTERVAL = 10
 
@@ -33,3 +36,22 @@ READ_COMMANDS: tuple[tuple[str, str], ...] = (
     ("HTEMP", "V4W3"),
     ("HGEN", "COST"),
 )
+
+# Labels come from the vendor parser fed doctored blocks (see docs/PROTOCOL.md),
+# so they describe this firmware rather than a datasheet.
+ENUM_LABELS: dict[str, dict[str, str]] = {
+    "output_source_priority": {"0": "SUB", "1": "SBU", "2": "SUF", "3": "PEC"},
+    # Ten entries, not four: the vendor enum list carries the full set.
+    "battery_type": {
+        "0": "AGM", "1": "FLD", "2": "USE", "3": "LIA", "4": "PYL",
+        "5": "TQF", "6": "GRO", "7": "LIB", "8": "LIC", "9": "FEL",
+    },
+    "charger_priority": {"0": "CSO", "1": "SNU", "2": "OSO", "3": "SOR"},
+    "grid_working_range": {"0": "APL", "1": "UPS"},
+    "pv_energy_feeding_priority": {"0": "BLU", "1": "LBU"},
+    "grid_connection_function": {"0": "Disable", "1": "Enable"},
+    "output_mode": {
+        "0": "Single", "1": "Parallel", "2": "L1 of 3 Phase",
+        "3": "L2 of 3 Phase", "4": "L3 of 3 Phase",
+    },
+}

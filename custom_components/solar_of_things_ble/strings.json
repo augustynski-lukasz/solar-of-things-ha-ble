@@ -4,10 +4,12 @@
     "step": {
       "user": {
         "title": "Connect to Solar of Things over Bluetooth",
-        "description": "The AES key is optional. Leave it blank to add the RWB1 using its real FEE7/FED5/FED6 GATT connection. After setup, Home Assistant will run a captured read-only Solar of Things probe and report whether the application layer replies. Decoded inverter telemetry still requires the application AES key until automatic credential retrieval is implemented. Close Solar of Things Proximal Monitoring while testing because the logger may allow only one active BLE client.",
+        "description": "The AES key is derived locally from the data logger's DTU ID — the 20-digit identifier the vendor app shows as the device name. Paste a 32-character AES key instead if you already know it. Leave both blank to add the RWB1 without a key (GATT probe only). Close Solar of Things Proximal Monitoring while testing: the logger allows a single active BLE client.",
         "data": {
           "address": "BLE address",
-          "aes_key": "BLE AES key (optional, 32 hex characters)"
+          "dtu_id": "DTU ID (optional, 20 digits — derives the AES key)",
+          "aes_key": "BLE AES key (optional, 32 hex characters — overrides the DTU ID)",
+          "model": "Inverter model (optional, e.g. EaSun SMT-4KW-24V)"
         }
       }
     },

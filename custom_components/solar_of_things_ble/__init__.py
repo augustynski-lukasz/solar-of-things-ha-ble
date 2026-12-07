@@ -6,18 +6,31 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .ble import SolarOfThingsBLEClient
-from .const import CONF_ADDRESS, CONF_AES_KEY, DOMAIN
+from .const import CONF_ADDRESS, CONF_AES_KEY, CONF_DTU_ID, DOMAIN
 from .coordinator import SolarOfThingsBLECoordinator
-from .protocol import normalise_key
+from .protocol import derive_key, normalise_key
+from .services import async_setup_services
 
 PLATFORMS = [Platform.SENSOR]
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Register the write services (charge current, raw diagnostics)."""
+    await async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up one Solar of Things BLE data logger."""
     hass.data.setdefault(DOMAIN, {})
     raw_key = entry.data.get(CONF_AES_KEY)
-    aes_key = normalise_key(raw_key) if raw_key else None
+    dtu_id = entry.data.get(CONF_DTU_ID)
+    if raw_key:
+        aes_key: str | None = normalise_key(raw_key)
+    elif dtu_id:
+        aes_key = derive_key(dtu_id)
+    else:
+        aes_key = None
     client = SolarOfThingsBLEClient(
         hass,
         entry.data[CONF_ADDRESS],
