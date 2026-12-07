@@ -90,6 +90,7 @@ class Setting:
     family_dependent: bool = False   # range comes from models.py (24 V vs 48 V)
     packed_pos: int | None = None    # value lives inside block[index] at this char
     enum: tuple[int, ...] | None = None  # allowed integers for enum settings
+    literals: dict[int, str] | None = None  # value -> whole frame body, e.g. {0: "PDa", 1: "PEa"}
     dangerous: bool = False          # changes charging behaviour; needs confirm
 
 
@@ -131,6 +132,26 @@ SETTINGS: dict[str, Setting] = {
     "bms_return_to_mains_soc": Setting("BMSB2UC", "{:03d}", "HEEP1", 11, 5, 95, 1, None, True),
     "bms_return_to_battery_soc": Setting("BMSU2BC", "{:03d}", "HEEP1", 12, 5, 100, 1, None, True),
     "bms_auto_start_soc": Setting("BMSSRC", "{:03d}", "HEEP1", 13, 5, 95, 1, None, True),
+    # Flags: the frame body is a fixed literal ("PD<flag>" off, "PE<flag>" on), not a
+    # prefix plus a number, so they carry the literal in the table instead.
+    "buzzer": Setting("", "", "HEEP1", 5, 0, 1, 1, None, True,
+                      literals={0: "PDa", 1: "PEa"}),
+    "backlight": Setting("", "", "HEEP1", 6, 0, 1, 1, None, True,
+                         literals={0: "PDx", 1: "PEx"}),
+    "display_returns_home": Setting("", "", "HEEP1", 4, 0, 1, 1, None, True,
+                                    packed_pos=1, literals={0: "PDk", 1: "PEk"}),
+    "overload_to_bypass": Setting("", "", "HEEP1", 7, 0, 1, 1, None, True,
+                                  literals={0: "PDb", 1: "PEb"}),
+    "overload_auto_restart": Setting("", "", "HEEP1", 3, 0, 1, 1, None, True,
+                                     packed_pos=4, literals={0: "PDu", 1: "PEu"}),
+    "input_source_prompt": Setting("", "", "HEEP1", 3, 0, 1, 1, None, True,
+                                   packed_pos=5, literals={0: "PDy", 1: "PEy"}),
+    "overtemperature_auto_restart": Setting("", "", "HEEP1", 3, 0, 1, 1, None, True,
+                                            packed_pos=6, literals={0: "PDv", 1: "PEv"}),
+    "bms_enable": Setting("", "", "HEEP1", 9, 0, 1, 1, None, True,
+                          literals={0: "BMSC00", 1: "BMSC01"}, dangerous=True),
+    "dual_output_mode": Setting("", "", "HEEP2", 0, 0, 1, 1, None, True,
+                                literals={0: "PDAULC00", 1: "PDAULC01"}, dangerous=True),
 }
 
 # Cross-field sanity: a value inside its own range can still break the battery or
@@ -256,7 +277,11 @@ def _validate(name: str, value: float, snapshot: dict[str, list[str]],
     setting = SETTINGS[name]
     current = _field_number(setting, snapshot[setting.block][setting.index])
 
-    if setting.enum is not None:
+    if setting.literals is not None:
+        minimum, maximum, step, max_delta = 0.0, 1.0, 1, None
+        if value != int(value) or int(value) not in setting.literals:
+            raise HomeAssistantError(f"{name}: {value:g} is not one of {sorted(setting.literals)}")
+    elif setting.enum is not None:
         minimum, maximum, step, max_delta = float(min(setting.enum)), float(max(setting.enum)), 1, None
         if value != int(value) or int(value) not in setting.enum:
             raise HomeAssistantError(f"{name}: {value:g} is not one of {list(setting.enum)}")
@@ -288,7 +313,10 @@ def _validate(name: str, value: float, snapshot: dict[str, list[str]],
         satisfied = {">": a > b, "<": a < b, ">=": a >= b}[op]
         if not satisfied:
             raise HomeAssistantError(f"{name}: {reason} ({left}={a}, {right}={b})")
-    command_value = setting.fmt.format(int(value) if step >= 1 else value)
+    if setting.literals is not None:
+        command_value = str(int(value))
+    else:
+        command_value = setting.fmt.format(int(value) if step >= 1 else value)
     return command_value, (minimum, maximum, step, max_delta)
 
 
@@ -420,7 +448,11 @@ async def _do_write(hass, entry, client, setting, name, value, dry_run, guard, c
             "target": float(value),
             "original": _field_number(setting, current_text),
         }
-        reply = await client.async_send_raw(write_frame(f"{setting.command}{command_value}"))
+        frame_body = (
+            setting.literals[int(value)] if setting.literals is not None
+            else f"{setting.command}{command_value}"
+        )
+        reply = await client.async_send_raw(write_frame(frame_body))
         if not reply.lstrip("(").startswith("ACK"):
             raise HomeAssistantError(f"Inverter refused the write: {reply!r}")
 

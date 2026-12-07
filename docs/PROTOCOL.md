@@ -276,6 +276,27 @@ Two formatting traps cost real round trips: the enum commands take **two** digit
 and `PBEQV` takes **two** decimals (`PBEQV29.20`) while every other voltage takes one. A frame with the
 wrong width is answered `NAKss`, which looks exactly like "command does not exist".
 
+### Flag commands
+
+Flags are not a prefix plus a number: the whole frame body is a literal, `PD<letter>` for off and
+`PE<letter>` for on. The three-character form matters — `PDjR*`/`PEja.` from the upstream notes are
+answered `NAKss`, while `PDj`/`PEj` are correct.
+
+| off | on | sets | verified by |
+|---|---|---|---|
+| `PDa` | `PEa` | buzzer | `HEEP1[5]` |
+| `PDx` | `PEx` | LCD backlight | `HEEP1[6]` |
+| `PDb` | `PEb` | overload to bypass | `HEEP1[7]` |
+| `PDu` | `PEu` | overload automatic restart | `HEEP1[3]` pos 4 |
+| `PDy` | `PEy` | input source prompt | `HEEP1[3]` pos 5 |
+| `PDv` | `PEv` | overtemperature automatic restart | `HEEP1[3]` pos 6 |
+| `PDk` | `PEk` | display returns to home | `HEEP1[4]` pos 1 |
+| `BMSC00` | `BMSC01` | BMS function enable | `HEEP1[9]` |
+| `PDAULC00` | `PDAULC01` | dual output / parallel mode | `HEEP2[0]` |
+| `PDj` | `PEj` | ECO mode | no readable field yet, so not exposed |
+
+`EZCTP` takes four digits in units of 0.0001 kW, which is why `HEEP3[3] = 0150` means 0.15 kW.
+
 ### Commands the firmware accepts but the integration never sends
 
 Confirmed to answer `ACK` when given the current value, and deliberately unreachable from any service
