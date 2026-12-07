@@ -6,6 +6,14 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 The baseline is upstream [`keiprojects/solar-of-things-ha-ble`](https://github.com/keiprojects/solar-of-things-ha-ble)
 at **0.1.2**; everything below is what this fork adds on top of it.
 
+## [0.3.11] — 2026-12-07
+
+### Added
+
+- **BUS Voltage** (`HBAT[5]`, ~410 V on this unit) — parsed since the first release, never published.
+- **Grid Flow Direction** (`HGRID[7]`) and **Status Bits** (`HSTS[1]` tail) as diagnostic entities: both
+  were decoded into the data and then dropped, which is why they were invisible.
+
 ## [0.3.10] — 2026-12-07
 
 ### Changed

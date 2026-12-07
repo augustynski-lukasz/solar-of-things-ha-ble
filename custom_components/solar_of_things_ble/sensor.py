@@ -308,6 +308,19 @@ SENSORS: tuple[SolarBLESensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     SolarBLESensorDescription(
+        key="bus_voltage_v", name="BUS Voltage", device_class=SensorDeviceClass.VOLTAGE,
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT, state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:flash-triangle",
+    ),
+    SolarBLESensorDescription(
+        key="grid_flow_direction_code", name="Grid Flow Direction",
+        icon="mdi:swap-horizontal", entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SolarBLESensorDescription(
+        key="status_bits", name="Status Bits",
+        icon="mdi:bits", entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SolarBLESensorDescription(
         key="fan_1_speed_percent", name="Fan 1 Speed", native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT, icon="mdi:fan",
     ),
