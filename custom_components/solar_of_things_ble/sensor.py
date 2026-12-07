@@ -92,6 +92,36 @@ SENSORS: tuple[SolarBLESensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     SolarBLESensorDescription(
+        key="output_source_priority",
+        name="Output Source Priority",
+        icon="mdi:source-branch",
+    ),
+    SolarBLESensorDescription(
+        key="battery_type",
+        name="Battery Type",
+        icon="mdi:battery-sync",
+    ),
+    SolarBLESensorDescription(
+        key="charger_priority",
+        name="Charger Priority",
+        icon="mdi:solar-power",
+    ),
+    SolarBLESensorDescription(
+        key="grid_working_range",
+        name="Grid Working Range",
+        icon="mdi:sine-wave",
+    ),
+    SolarBLESensorDescription(
+        key="equalization_enable",
+        name="Battery Equalization Enable",
+        icon="mdi:battery-heart-variant",
+    ),
+    SolarBLESensorDescription(
+        key="bms_function",
+        name="BMS Function",
+        icon="mdi:chip",
+    ),
+    SolarBLESensorDescription(
         key="ac_charging_window",
         name="AC Charging Window",
         icon="mdi:clock-outline",

@@ -117,6 +117,11 @@ SETTINGS: dict[str, Setting] = {
                             packed_pos=2, enum=(0, 1, 2, 3), dangerous=True),
     "grid_working_range": Setting("PGR", "{:02d}", "HEEP1", 3, 0, 1, 1, None, True,
                                   packed_pos=0, enum=(0, 1)),
+    # Whole fields again: HEEP1[6] equalisation enable, HEEP1[9] BMS function.
+    "equalization_enable": Setting("PBEQE", "{:d}", "HEEP1", 6, 0, 1, 1, None, False,
+                                   enum=(0, 1), dangerous=True, tier=1),
+    "bms_function": Setting("BMSC", "{:02d}", "HEEP1", 9, 0, 1, 1, None, False,
+                            enum=(0, 1), dangerous=True, tier=1),
     # HEEP1[0] is a whole field, not packed: 0 SUB, 1 SBU, 2 SOL, 3 PEC on this unit.
     "output_source_priority": Setting("POP", "{:02d}", "HEEP1", 0, 0, 3, 1, None, False,
                                       enum=(0, 1, 2, 3), dangerous=True, tier=1),

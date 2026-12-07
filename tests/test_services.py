@@ -311,6 +311,20 @@ def test_pop_is_a_whole_field_not_packed():
     assert command == "02"
 
 
+def test_new_enable_flags_are_tier_one_and_whole_fields():
+    assert tap.SETTINGS["equalization_enable"].tier == 1
+    assert tap.SETTINGS["bms_function"].tier == 1
+    assert tap._validate("equalization_enable", 1, BASELINE, "24")[0] == "1"
+    assert tap._validate("bms_function", 1, BASELINE, "24")[0] == "01"
+
+
+def test_enum_labels_cover_every_accepted_value():
+    from sotble.const import ENUM_LABELS
+    for name, labels in ENUM_LABELS.items():
+        allowed = set(tap.SETTINGS[name].enum or ())
+        assert allowed == {int(k) for k in labels}, name
+
+
 def test_pending_write_blocks_a_second_change():
     hass, entry, client = fake_hass(), fake_entry(), FakeClient()
     hass.data[tap.PENDING_KEY] = {

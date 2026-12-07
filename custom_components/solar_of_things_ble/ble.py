@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import (
     CAPTURED_READ_PROBE_B64,
+    ENUM_LABELS,
     NOTIFY_UUID,
     READ_COMMANDS,
     SERVICE_UUID,
@@ -476,6 +477,32 @@ class SolarOfThingsBLEClient:
                 values["bms_soc"] = _num(parts[5])
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("HBMS1 read failed: %s", err)
+
+        # HEEP1 holds the enum settings as characters inside packed fields; they are
+        # published as their labels ("USE", "SNU") because a bare digit says nothing.
+        try:
+            heep1 = await self.async_send_raw(b"HEEP1\r".hex().upper(), cmd_no="93VQ")
+            parts = heep1.strip().lstrip("(").split() if heep1 and not is_refusal(heep1) else []
+            if len(parts) >= 10:
+                packed, freq = parts[3], parts[4]
+                values["output_source_priority"] = ENUM_LABELS["output_source_priority"].get(
+                    parts[0], parts[0]
+                )
+                if len(packed) > 2:
+                    values["grid_working_range"] = ENUM_LABELS["grid_working_range"].get(
+                        packed[0], packed[0]
+                    )
+                    values["battery_type"] = ENUM_LABELS["battery_type"].get(packed[2], packed[2])
+                if len(freq) > 2:
+                    values["charger_priority"] = ENUM_LABELS["charger_priority"].get(
+                        freq[2], freq[2]
+                    )
+                values["equalization_enable"] = ENUM_LABELS["equalization_enable"].get(
+                    parts[6], parts[6]
+                )
+                values["bms_function"] = ENUM_LABELS["bms_function"].get(parts[9], parts[9])
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("HEEP1 read failed: %s", err)
 
         # HEEP2 carries the schedule windows, which are read-only for us: the logger
         # only accepts them from its own server link. Showing them is still useful.
