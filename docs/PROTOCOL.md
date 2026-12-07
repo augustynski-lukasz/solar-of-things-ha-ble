@@ -286,6 +286,32 @@ block: HEEP3[5]  = 03600     command: PGFP3600
 Any comparison between a block field and a command value must be numeric, never textual — otherwise
 every write looks unconfirmed.
 
+### Command support mapped without writing anything (2026-12-07)
+
+Each candidate command was sent with the value the inverter already holds, so a supported command
+returns `ACK` while changing nothing; the three blocks were diffed after every step and stayed
+byte-identical throughout.
+
+| command | result | meaning |
+|---|---|---|
+| `V230` | `ACK` | output set voltage is writable — deliberately **not** exposed |
+| `F50` | `ACK` | output set frequency is writable — deliberately **not** exposed |
+| `PBT2` | `NAKss` | battery type has no command in this dialect |
+| `PGR1` | `NAKss` | grid working range has no command in this dialect |
+| `PCP1` | `NAKss` | charger priority has no command in this dialect |
+| `PBEQ29.2`, `PBEQ0` | `NAKss` | equalisation settings have no command here |
+| `PSBV26.0` | `NAKss` | second output voltage has no command here |
+| `PRLV26.5` | `NAKss` | restart-after-low-power has no command here |
+| `PEja.` | `NAKss` | ECO toggle has no command here |
+
+So the cloud writes battery type, charger priority, grid range and the equalisation group by some
+route this firmware does not expose under the command names documented upstream — most likely a
+different envelope `CmdType` that carries property names instead of serial frames. That is the next
+thing to test, and it is why those settings stay read-only in the integration for now.
+
+`V` and `F` answering `ACK` is exactly the case the write safety rules guard against: a rated-output
+voltage or frequency change is one frame away, so both stay unreachable from every service call.
+
 ### Pace writes
 
 The inverter answers `NAK` to a second write issued within about five seconds of the previous one: the
@@ -298,6 +324,14 @@ unreadable → refuse if the snapshot differs from the expected baseline → sen
 changed, restore the old value and raise.
 
 ## 9. Quirks worth knowing
+
+**The dongle sometimes answers the previous question.** A read issued right after another frame can
+come back with the earlier command's payload (a `HEEP1` request returning `HGEN` data) or with a
+queued `NAKss`; it arrives in bursts and clears after a few seconds. Anything reading through this
+tunnel must therefore validate the *shape* of the reply (field count per command) and retry, and
+should clear the response queues twice around a short pause before sending. Reading the same block
+twice in a row is a cheap sanity check when a value looks surprising.
+
 
 * **A timed-out command can return a stale frame from the previous one.** `HEEP3` timing out came
   back as the `HPV` block (9 fields instead of 15). Always validate the field count of a block
