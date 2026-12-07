@@ -135,6 +135,13 @@ The portal's `DTU Secret` and `BLE Password` fields are **not** key material.
 Treat the DTU ID as private data: it is per-device and it derives the protocol key. Do not commit a
 real DTU ID, packet captures or device logs (see `SECURITY.md`).
 
+## No cloud, by construction
+
+The integration makes **no network calls at all** — no HTTP client is imported, `manifest.json` declares
+`iot_class: local_polling`, and everything goes over the BLE link to the logger. Settings that the
+logger only accepts from its own server link (the charge and feed-in windows) are therefore exposed as
+**read-only**: they appear in `read_config`, and no service can change them.
+
 ## Writes (opt-in, guarded)
 
 Four services, registered once the integration is set up:
