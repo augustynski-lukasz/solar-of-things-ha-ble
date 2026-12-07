@@ -98,8 +98,9 @@ def fake_hass():
     return types.SimpleNamespace(data={})
 
 
-def fake_entry(entry_id="e1", model="SMT-4KW-24V"):
-    return types.SimpleNamespace(entry_id=entry_id, data={"model": model})
+def fake_entry(entry_id="e1", model="SMT-4KW-24V", options=None):
+    # ConfigEntry always carries an options dict; mirror that here.
+    return types.SimpleNamespace(entry_id=entry_id, data={"model": model}, options=options or {})
 
 
 class Call:
@@ -112,10 +113,10 @@ def writes_of(client):
     return [frame for frame in client.sent if frame not in tap.BLOCKS]
 
 
-def write(client, name, value, *, dry_run=False, confirm=False):
+def write(client, name, value, *, dry_run=False, confirm=False, allow_extended=False):
     return run(tap._do_write(
         fake_hass(), fake_entry(), client, tap.SETTINGS[name], name, value,
-        dry_run, {}, Call(confirm=confirm),
+        dry_run, {}, Call(confirm=confirm, allow_extended=allow_extended),
     ))
 
 
@@ -282,6 +283,32 @@ def test_dangerous_setting_needs_confirmation():
         assert writes_of(client) == []
         return
     raise AssertionError("a dangerous setting should need confirm")
+
+
+def test_extended_setting_is_locked_by_default():
+    client = FakeClient()
+    try:
+        write(client, "output_source_priority", 1, confirm=True)
+    except HomeAssistantError as err:
+        assert "extended" in str(err)
+        assert writes_of(client) == []
+        return
+    raise AssertionError("an extended setting should be locked by default")
+
+
+def test_extended_setting_opens_with_the_flag():
+    def apply(client, _cmd):
+        client.blocks["HEEP1"][0] = "1"
+
+    client = FakeClient(writes=[apply])
+    result = write(client, "output_source_priority", 1, confirm=True, allow_extended=True)
+    assert result["changed"] is True
+    assert writes_of(client) == ["POP01"]
+
+
+def test_pop_is_a_whole_field_not_packed():
+    command, _ = tap._validate("output_source_priority", 2, BASELINE, "24")
+    assert command == "02"
 
 
 def test_pending_write_blocks_a_second_change():

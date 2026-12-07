@@ -37,7 +37,9 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 
 from .ble import SolarOfThingsBLEClient, SolarOfThingsBLEError
-from .const import CONF_ADDRESS, CONF_AES_KEY, CONF_DTU_ID, CONF_MODEL, DOMAIN
+from .const import (
+    CONF_ADDRESS, CONF_AES_KEY, CONF_DTU_ID, CONF_EXTENDED, CONF_MODEL, DOMAIN,
+)
 from . import config_map, models
 from .protocol import derive_key, normalise_key
 
@@ -92,6 +94,7 @@ class Setting:
     enum: tuple[int, ...] | None = None  # allowed integers for enum settings
     literals: dict[int, str] | None = None  # value -> whole frame body, e.g. {0: "PDa", 1: "PEa"}
     dangerous: bool = False          # changes charging behaviour; needs confirm
+    tier: int = 0                    # 0 = always available, 1 = needs the extended option
 
 
 # Ranges belong to a 24 V (8S LiFePO4) SMT-4KW-24V-WIFI. Read them off the unit,
@@ -114,6 +117,9 @@ SETTINGS: dict[str, Setting] = {
                             packed_pos=2, enum=(0, 1, 2, 3), dangerous=True),
     "grid_working_range": Setting("PGR", "{:02d}", "HEEP1", 3, 0, 1, 1, None, True,
                                   packed_pos=0, enum=(0, 1)),
+    # HEEP1[0] is a whole field, not packed: 0 SUB, 1 SBU, 2 SOL, 3 PEC on this unit.
+    "output_source_priority": Setting("POP", "{:02d}", "HEEP1", 0, 0, 3, 1, None, False,
+                                      enum=(0, 1, 2, 3), dangerous=True, tier=1),
     "charger_priority": Setting("PCP", "{:02d}", "HEEP1", 4, 0, 3, 1, None, True,
                                 packed_pos=2, enum=(0, 1, 2, 3), dangerous=True),
     # Commands below come from the vendor's own frame generator (see
@@ -409,6 +415,16 @@ async def _resolve_pending_write(hass, entry, client, setting: "Setting", name: 
 
 async def _do_write(hass, entry, client, setting, name, value, dry_run, guard, call) -> dict[str, Any]:
     try:
+        unlocked = (entry.options or {}).get(CONF_EXTENDED, False) or bool(
+            (call.data or {}).get("allow_extended")
+        )
+        if setting.tier > 0 and not unlocked:
+            # Extended settings change how the machine sources power or treats the pack;
+            # they stay locked until the option is turned on deliberately.
+            raise HomeAssistantError(
+                f"{name} is an extended setting: turn on 'extended settings' in the "
+                "integration options first"
+            )
         before = await _snapshot(client)
         family = models.detect_family(_as_number(before["HEEP1"][14]))
         if family is None:
@@ -550,6 +566,7 @@ SCHEMA_WRITE = vol.Schema(
         vol.Required("value"): vol.Coerce(float),
         vol.Optional("dry_run", default=False): bool,
         vol.Optional("confirm", default=False): bool,
+        vol.Optional("allow_extended", default=False): bool,
         vol.Optional("entry_id"): str,
     }
 )

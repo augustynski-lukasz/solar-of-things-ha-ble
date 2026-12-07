@@ -12,7 +12,9 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import config_validation as cv
 
 from .ble import SolarOfThingsBLEClient
-from .const import CONF_ADDRESS, CONF_AES_KEY, CONF_DTU_ID, CONF_MODEL, DOMAIN
+from .const import (
+    CONF_ADDRESS, CONF_AES_KEY, CONF_DTU_ID, CONF_EXTENDED, CONF_MODEL, DOMAIN,
+)
 from .protocol import derive_key, normalise_key
 
 _LOGGER = logging.getLogger(__name__)
@@ -26,6 +28,10 @@ class SolarOfThingsBLEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Set up the local Solar of Things BLE bridge."""
 
     VERSION = 1
+
+    @staticmethod
+    def async_get_options_flow(config_entry):
+        return SolarOfThingsBLEOptionsFlow(config_entry)
 
     def __init__(self) -> None:
         self._discovered_address: str | None = None
@@ -118,3 +124,23 @@ class SolarOfThingsBLEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+
+
+class SolarOfThingsBLEOptionsFlow(config_entries.OptionsFlow):
+    """Extended settings are opt-in; the default surface stays minimal."""
+
+    def __init__(self, config_entry) -> None:
+        self._entry = config_entry
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema({
+                vol.Optional(
+                    CONF_EXTENDED,
+                    default=(self._entry.options or {}).get(CONF_EXTENDED, False),
+                ): cv.boolean,
+            }),
+        )
