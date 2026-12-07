@@ -147,7 +147,7 @@ def test_validate_accepts_an_in_range_value():
 
 
 def test_validate_rejects_out_of_range():
-    for name, value in (("voltage_cv", 32.0), ("charge_current_total", 100), ("battery_type", 7)):
+    for name, value in (("voltage_cv", 32.0), ("charge_current_total", 100), ("battery_type", 10)):
         try:
             tap._validate(name, value, BASELINE, "24")
         except HomeAssistantError:

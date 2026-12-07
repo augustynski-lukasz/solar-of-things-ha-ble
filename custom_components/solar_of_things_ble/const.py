@@ -41,7 +41,11 @@ READ_COMMANDS: tuple[tuple[str, str], ...] = (
 # so they describe this firmware rather than a datasheet.
 ENUM_LABELS: dict[str, dict[str, str]] = {
     "output_source_priority": {"0": "SUB", "1": "SBU", "2": "SUF", "3": "PEC"},
-    "battery_type": {"0": "AGM", "1": "FLD", "2": "USE", "3": "LIA"},
+    # Ten entries, not four: the vendor enum list carries the full set.
+    "battery_type": {
+        "0": "AGM", "1": "FLD", "2": "USE", "3": "LIA", "4": "PYL",
+        "5": "TQF", "6": "GRO", "7": "LIB", "8": "LIC", "9": "FEL",
+    },
     "charger_priority": {"0": "CSO", "1": "SNU", "2": "OSO", "3": "SOR"},
     "grid_working_range": {"0": "APL", "1": "UPS"},
     "equalization_enable": {"0": "Off", "1": "On"},

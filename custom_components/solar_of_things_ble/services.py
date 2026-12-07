@@ -113,8 +113,9 @@ SETTINGS: dict[str, Setting] = {
     # commands take a two-digit value: PBT2/PGR1/PCP1 answer NAKss, PBT02/PGR01/PCP01
     # answer ACK. HEEP1[3] positions: 0 grid range, 1 protocol, 2 battery type.
     # HEEP1[4] positions: 0 rated frequency, 1 display, 2 charger priority.
-    "battery_type": Setting("PBT", "{:02d}", "HEEP1", 3, 0, 3, 1, None, True,
-                            packed_pos=2, enum=(0, 1, 2, 3), dangerous=True),
+    "battery_type": Setting("PBT", "{:02d}", "HEEP1", 3, 0, 9, 1, None, True,
+                            packed_pos=2, enum=(0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+                            dangerous=True),
     "grid_working_range": Setting("PGR", "{:02d}", "HEEP1", 3, 0, 1, 1, None, True,
                                   packed_pos=0, enum=(0, 1)),
     # Whole fields again: HEEP1[6] equalisation enable, HEEP1[9] BMS function.
