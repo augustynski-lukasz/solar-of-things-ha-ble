@@ -54,6 +54,9 @@ values are reads:
 
 There is no `CmdNo` for a write: the table above is read-only by construction.
 
+For a named command the bridge only needs `CmdNo`: the requests that carry one travel with
+`"Req": "0D"`, i.e. a bare CR, and the bridge substitutes the frame itself.
+
 **b) Raw tunnel by unused `CmdNo`.** Any code the bridge does not know (the integration uses `ABCD`)
 makes it forward `PL.Req` **verbatim** to the inverter UART. That is the only way to reach the
 configuration blocks and every write command:
@@ -89,6 +92,9 @@ Replies are `(` + ASCII payload + `0x0D`:
 (<fields>\r   data block, space separated
 ```
 
+Data replies end at the `CR` with **no checksum** — only `ACK`/`NAK` carry one. A reader that
+blindly trims "the last two bytes" therefore corrupts a data frame and keeps a refusal intact.
+
 **`NAKss` is `NAK` plus its checksum.** CRC-16/XMODEM of `(NAK` is `0x73 0x73`, and both bytes happen
 to be printable — the reply renders as `(NAKss`. Refusals must therefore be recognised by their
 prefix, never by shape, or `NAKss` ends up stored as a value.
@@ -104,7 +110,16 @@ PCVV29.1<CRC><CR>       -> ACK
 ^S011PCVV29.1<CRC><CR>  -> NAKss
 ```
 
-Same command, same value, same checksum — only the prefix differs. Consequences:
+Same command, same value, same checksum — only the prefix differs.
+
+What the three digits mean, for anyone who meets this framing elsewhere: `nnn` counts **everything
+that follows it** — the command, its parameters, the two checksum bytes and the trailing `CR`. So a
+13-character command like `ACCT2200-0259` is `^S016` with a checksum (`13 + 2 + 1`) and `^S014` on the
+PI17 variant that omits the checksum, and the checksum itself covers the whole string including
+`^S016`. A wrong count is answered `NAKss`, which is indistinguishable from "no such command" — that
+is why the length has to be right before a command can be judged unsupported.
+
+Consequences here:
 
 * the literal `???` in vendor-generated frames is a **length placeholder**, not an address;
 * window commands (`ACCT`, `PLST`, `DALT`, `DAT`) and `^S???RS` are unreachable here;
@@ -130,6 +145,21 @@ HEEP3  (2048 2048 2048 0150 026.5 03600 150 1028 001 01520 2066 0000 000 03600 0
 
 Field numbers below are indices into the space-separated reply. The **write command** for each is in
 §6; this section only maps meaning to position.
+
+### Telemetry blocks (polled)
+
+| command | positions used |
+|---|---|
+| `HSTS` | `[0]` status code, `[1]` packed: first letter `L` mains / `B` battery, rest are status bits, `[2]` fault bits |
+| `HGRID` | `[0]` grid voltage, `[1]` grid frequency, `[6]` mains power (negative = export), `[7]` flow direction code |
+| `HOP` | `[0]` output voltage, `[1]` frequency, `[2]` apparent power, `[3]` active power, `[4]` load percent |
+| `HBAT` | `[0]` battery type code, `[1]` voltage, `[2]` SOC, `[3]` charge current, `[4]` discharge current, `[5]` bus voltage |
+| `HPV` | `[0]` PV voltage, `[1]` current, `[2]` power |
+| `HTEMP` | `[0]` inverter, `[1]` boost, `[2]` transformer, `[3]` PV temperature, `[4]`–`[5]` fan speeds |
+| `HGEN` | `[0]`–`[1]` date and time, `[2]`–`[5]` daily, monthly, yearly, total kWh |
+
+The remaining positions of these blocks are not decoded; they are stable between polls but nothing
+uses them yet.
 
 ### `HEEP1` — main configuration (19 fields)
 
@@ -186,6 +216,13 @@ Field numbers below are indices into the space-separated reply. The **write comm
 | 6 | discharge current limit | `150` A |
 
 Fields 0–2 (`2048`), 4, 7–14 are unidentified.
+
+### `HBMS1` — BMS limits (10 fields)
+
+Read as raw fields `[2]` to `[5]`: discharge voltage limit, charge voltage limit, charge current
+limit, state of charge — `021.4 028.4 010.0 100` on this pack. The BMS reports them itself, so they
+are the authority when the inverter's own thresholds disagree. `HBMS2` and `HBMS3` answer but their
+fields are not identified; nothing uses them.
 
 ## 6. Write commands
 
@@ -294,7 +331,34 @@ inverter. Our bytes travel the BLE→UART bridge straight to the inverter, which
 the same reason `DAT` is refused while `PCVV` is accepted. The integration therefore treats the
 windows as read-only.
 
-## 9. Identity
+## 9. What was tried and refused
+
+Every frame below was sent with the value the unit already held, so a supported command would have
+answered `ACK` and changed nothing. A `NAKss` here therefore means *not implemented in this firmware*,
+not *wrong value* — and a wrong width or checksum produces the same answer, which is the trap.
+
+| frame | answer | conclusion |
+|---|---|---|
+| `PBT2`, `PGR1`, `PCP1` | `NAKss` | enum commands take **two** digits |
+| `PBT02`, `PGR01`, `PCP01` | `ACK` | …and are writable once the width is right |
+| `PBEQ29.2`, `PBEQ0` | `NAKss` | equalization is `PBEQV` / `PBEQE`, never `PBEQ` |
+| `PSBV26.0` | `NAKss` | second-output voltage is `PDSRV` |
+| `PRLV26.5` | `NAKss` | the restart-after-low-power threshold has no command |
+| `PEja.` | `NAKss` | the ECO toggle is `PEj`; longer spellings do not exist |
+| `ZZZZ`, `QQQQ` | `NAKss` | confirms `NAKss` is the unknown-command answer |
+| `QACCT` | `NAKss` | there is no *read* command for the charging window either |
+| `DAT…` | `NAKss` | the clock command is absent, so no schedule can be gated on it |
+| `^S???RS02` | `NAKss` | grid protocol setting belongs to the refused `^S` family |
+| `PDSRS095`, `PDDCGT0000` | `ACK` | accepted, but both write inside `HEEP2[16]` — unverifiable, not exposed |
+| `V230`, `F50` | `ACK` | rated voltage and frequency really are writable; §7 keeps them unreachable |
+
+Widths that differ from the obvious guess, each costing a `NAKss` when missed: `PGFP` takes **five**
+digits, `PDSRS` and `PDDLYT` three, `PDDCGT` four, `EZCTP` four (in 0.0001 kW units).
+
+A real change proved the packed-character settings write exactly one character each: `PGR00` turned
+`HEEP1[3]` from `14200100230` into `04200100230`, and `PGR01` turned it back.
+
+## 10. Identity
 
 | command | answer on this unit |
 |---|---|
@@ -302,6 +366,7 @@ windows as read-only.
 | `HSTS2` | extended status; the embedded letter tracks the operating mode |
 | `HCTMSG1` | CT/meter message, all zeros here |
 | `HPVB` | secondary PV input, unused on this model |
+| `QPRTL` | `HPVINV08` — device type code, the same string the vendor app shows |
 | `QID`, `QSID`, `QPI`, `QPIRI`, `QMN`, `HSID`, `HMN`, `HINFO`, `HVER`, `HQRY` | `NAKss` |
 
 The inverter exposes **no model string and no serial number**. What the app shows as a serial
@@ -312,7 +377,7 @@ The third field of `HIMSG1` correlates with the battery family (`11` on this 24 
 48 V SMT-III), but that is two data points; the integration derives the family from `HEEP1[14]` and
 uses `HIMSG1` only to corroborate it.
 
-## 10. Write procedure and safety rules
+## 11. Write procedure and safety rules
 
 A wrong value can disconnect the house from the grid or damage the pack, so every write follows the
 same path:
@@ -342,7 +407,7 @@ Guard rails around that:
 The inverter also answers `NAK` to a second write issued within about five seconds: the EEPROM cycle
 has to finish. Restores and retries need that spacing.
 
-## 11. Quirks
+## 12. Quirks
 
 **One BLE connection at a time.** Back-to-back service calls make the logger refuse the second
 connection, which surfaces as a transport error rather than a protocol answer. Device work runs
@@ -373,7 +438,7 @@ the `HEEP1[6]` reading as unconfirmed.
 time in the last three. `PDSRS` and `PDDCGT` answer `ACK` but write inside it, so they cannot be
 verified and stay out of the allow-list.
 
-## 12. Credits
+## 13. Credits
 
 The serial protocol, the command names and most field tables were published by others first — see
 [`CREDITS.md`](CREDITS.md) for sources and their MIT notices. Everything this document states as
