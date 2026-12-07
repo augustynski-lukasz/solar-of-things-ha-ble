@@ -147,6 +147,13 @@ data:
   value: 50
   dry_run: false                    # true = validate and report, write nothing
 
+# enum settings need confirm: true — they change how the inverter charges
+service: solar_of_things_ble.write_setting
+data:
+  setting: battery_type              # 0=AGM 1=flooded 2=user 3=lithium
+  value: 2
+  confirm: true
+
 # convenience alias for setting=charge_current_total
 service: solar_of_things_ble.set_charge_current
 data:
@@ -173,8 +180,14 @@ and diff **every** field of **every** block → if anything other than the targe
 the old value and raise. A 60 s cooldown applies, and the EEPROM budget (one write per cycle, ≥20 min
 apart, ≤20/day) stays in the automation, not here.
 
-**What is deliberately not writable:** rated voltage, rated frequency, battery type, charger
-priority, CT zero-power, the packed configuration words and the BLE/dongle settings. Turning 240 V
+Writable: nine numeric settings plus three enums (`battery_type`, `grid_working_range`,
+`charger_priority`). The enum commands take **two digits** — `PBT02`, not `PBT2`; the one-digit forms
+are answered `NAKss`. `battery_type` and `charger_priority` require `confirm: true` because they
+change charging behaviour.
+
+**What is deliberately not writable:** rated voltage and rated frequency (the firmware accepts
+`V%03u` and `F%u` — proven with the current values — and they stay unreachable on purpose), CT
+zero-power, the packed configuration words and the BLE/dongle settings. Turning 240 V
 into 120 V or a 24 V battery into a 48 V one is one frame away, and no automation of this integration
 can reach those commands. The generic `send_raw` service exists for diagnostics only and must not be
 called from automations.

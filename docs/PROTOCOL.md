@@ -296,16 +296,18 @@ byte-identical throughout.
 |---|---|---|
 | `V230` | `ACK` | output set voltage is writable — deliberately **not** exposed |
 | `F50` | `ACK` | output set frequency is writable — deliberately **not** exposed |
-| `PBT2` | `NAKss` | battery type has no command in this dialect |
-| `PGR1` | `NAKss` | grid working range has no command in this dialect |
-| `PCP1` | `NAKss` | charger priority has no command in this dialect |
+| `PBT2`, `PGR1`, `PCP1` | `NAKss` | **wrong width** — these commands want two digits |
+| `PBT02`, `PGR01`, `PCP01` | `ACK` | enum settings are writable after all |
 | `PBEQ29.2`, `PBEQ0` | `NAKss` | equalisation settings have no command here |
 | `PSBV26.0` | `NAKss` | second output voltage has no command here |
 | `PRLV26.5` | `NAKss` | restart-after-low-power has no command here |
 | `PEja.` | `NAKss` | ECO toggle has no command here |
 
-So the cloud writes battery type, charger priority, grid range and the equalisation group by some
-route this firmware does not expose under the command names documented upstream — most likely a
+A real change proved it: `PGR00` turned `HEEP1[3]` from `14200100230` into `04200100230`, and
+`PGR01` turned it back, so the packed-character settings write exactly one character each.
+
+The equalisation group, the second-output voltages, the restart-after-low-power threshold and ECO
+still answer `NAKss`, so the cloud writes those by some route this firmware does not expose under the command names documented upstream — most likely a
 different envelope `CmdType` that carries property names instead of serial frames. That is the next
 thing to test, and it is why those settings stay read-only in the integration for now.
 

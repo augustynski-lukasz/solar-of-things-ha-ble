@@ -70,6 +70,9 @@ class Setting:
     max_delta: float | None = None   # biggest change allowed in one write
     verified: bool = False           # exercised on real hardware
     family_dependent: bool = False   # range comes from models.py (24 V vs 48 V)
+    packed_pos: int | None = None    # value lives inside block[index] at this char
+    enum: tuple[int, ...] | None = None  # allowed integers for enum settings
+    dangerous: bool = False          # changes charging behaviour; needs confirm
 
 
 # Ranges belong to a 24 V (8S LiFePO4) SMT-4KW-24V-WIFI. Read them off the unit,
@@ -84,6 +87,16 @@ SETTINGS: dict[str, Setting] = {
     "voltage_return_to_mains": Setting("PBCV", "{:.1f}", "HEEP2", 4, 21.0, 27.0, 0.1, 0.5),
     "voltage_return_to_battery": Setting("PBDV", "{:.1f}", "HEEP2", 5, 24.0, 28.0, 0.1, 0.5),
     "discharge_current_limit": Setting("DISCC", "{:03d}", "HEEP3", 6, 20, 200, 10, 50),
+    # Enum settings live inside HEEP1[3] and HEEP1[4], one character each, and the
+    # commands take a two-digit value: PBT2/PGR1/PCP1 answer NAKss, PBT02/PGR01/PCP01
+    # answer ACK. HEEP1[3] positions: 0 grid range, 1 protocol, 2 battery type.
+    # HEEP1[4] positions: 0 rated frequency, 1 display, 2 charger priority.
+    "battery_type": Setting("PBT", "{:02d}", "HEEP1", 3, 0, 3, 1, None, True,
+                            packed_pos=2, enum=(0, 1, 2, 3), dangerous=True),
+    "grid_working_range": Setting("PGR", "{:02d}", "HEEP1", 3, 0, 1, 1, None, True,
+                                  packed_pos=0, enum=(0, 1)),
+    "charger_priority": Setting("PCP", "{:02d}", "HEEP1", 4, 0, 3, 1, None, True,
+                                packed_pos=2, enum=(0, 1, 2, 3), dangerous=True),
 }
 
 # Cross-field sanity: a value inside its own range can still break the battery or
@@ -133,6 +146,20 @@ def _as_number(value: str) -> float:
         return float("nan")
 
 
+def _packed_char(text: str, position: int) -> str | None:
+    """Character at ``position`` inside a packed field, or None when out of range."""
+    text = str(text)
+    return text[position] if 0 <= position < len(text) else None
+
+
+def _field_number(setting: "Setting", text: str) -> float:
+    """Numeric view of a setting inside its field (packed char or whole field)."""
+    if setting.packed_pos is None:
+        return _as_number(text)
+    char = _packed_char(text, setting.packed_pos)
+    return _as_number(char) if char is not None else float("nan")
+
+
 def _same_value(a: str, b: str) -> bool:
     """Compare a block field with a command value.
 
@@ -161,17 +188,18 @@ async def _client_for(hass: HomeAssistant, entry_id: str | None) -> tuple[Config
     return entry, SolarOfThingsBLEClient(hass, entry.data[CONF_ADDRESS], key)
 
 
-async def _read_block(client: SolarOfThingsBLEClient, block: str, retries: int = 4) -> list[str]:
+async def _read_block(client: SolarOfThingsBLEClient, block: str, retries: int = 8) -> list[str]:
     for _attempt in range(retries):
         try:
             text = await client.async_send_raw(read_frame(block))
         except SolarOfThingsBLEError as err:
             last = err
-            await asyncio.sleep(1.5)
+            await asyncio.sleep(2.0)
             continue
         parts = _fields(text, block)
         if parts:
             return parts
+        await asyncio.sleep(1.5)   # stale or truncated reply — give the link time
     raise HomeAssistantError(f"Could not read a healthy {block} block from the inverter")
 
 
@@ -188,31 +216,38 @@ def _diff(before: dict[str, list[str]], after: dict[str, list[str]]) -> list[str
     return out
 
 
-def _validate(name: str, value: float, current: float, snapshot: dict[str, list[str]],
+def _validate(name: str, value: float, snapshot: dict[str, list[str]],
               family: str) -> tuple[str, tuple[float, float, float, float]]:
     """Validate one requested change; return the command value and the range used."""
     setting = SETTINGS[name]
-    if setting.family_dependent:
+    current = _field_number(setting, snapshot[setting.block][setting.index])
+
+    if setting.enum is not None:
+        minimum, maximum, step, max_delta = float(min(setting.enum)), float(max(setting.enum)), 1, None
+        if value != int(value) or int(value) not in setting.enum:
+            raise HomeAssistantError(f"{name}: {value:g} is not one of {list(setting.enum)}")
+    elif setting.family_dependent:
         resolved = models.resolve_range(name, family)
         if resolved is None:
             raise HomeAssistantError(f"{name}: no range is known for a {family} V pack")
         minimum, maximum, step, max_delta = resolved
     else:
-        minimum, maximum, step, max_delta = setting.minimum, setting.maximum, setting.step, setting.max_delta
+        minimum, maximum, step, max_delta = (
+            setting.minimum, setting.maximum, setting.step, setting.max_delta
+        )
 
     if not (minimum <= value <= maximum):
         raise HomeAssistantError(
-            f"{name}: {value} is outside the allowed range {minimum}..{maximum} "
-            f"for a {family} V battery"
+            f"{name}: {value:g} is outside the allowed range {minimum:g}..{maximum:g}"
         )
     if max_delta is not None and abs(value - current) > max_delta + 1e-9:
         raise HomeAssistantError(
             f"{name}: one write may move at most {max_delta} (requested {current} -> {value})"
         )
     if step and abs(value / step - round(value / step)) > 1e-9:
-        raise HomeAssistantError(f"{name}: {value} is not a multiple of {step}")
+        raise HomeAssistantError(f"{name}: {value:g} is not a multiple of {step:g}")
 
-    proposed = {key: _as_number(snapshot[s.block][s.index]) for key, s in SETTINGS.items()}
+    proposed = {key: _field_number(s, snapshot[s.block][s.index]) for key, s in SETTINGS.items()}
     proposed[name] = value
     for left, right, op, reason in INVARIANTS:
         a, b = proposed[left], proposed[right]
@@ -253,21 +288,30 @@ async def _do_write(hass, entry, client, setting, name, value, dry_run, guard, c
                 "Cannot determine the battery family from HEEP1[14]; refusing to write"
             )
         current_text = before[setting.block][setting.index]
-        command_value, resolved = _validate(name, value, _as_number(current_text), before, family)
+        current_view = (
+            _packed_char(current_text, setting.packed_pos)
+            if setting.packed_pos is not None else current_text
+        )
+        command_value, resolved = _validate(name, value, before, family)
         plan = {
             "setting": name,
             "model": entry.data.get(CONF_MODEL) or None,
             "battery_family_v": int(family),
             "block": setting.block,
             "index": setting.index,
-            "current": current_text,
+            "current": current_view,
             "target": command_value,
             "allowed_range": resolved,
             "verified_on_hardware": setting.verified and family == "24",
+            "dangerous": setting.dangerous,
         }
+        if setting.dangerous and not dry_run and not call.data.get("confirm"):
+            raise HomeAssistantError(
+                f"{name} changes how the inverter charges; pass confirm: true to allow it"
+            )
         if dry_run:
             return {"dry_run": True, **plan}
-        if _same_value(command_value, current_text):
+        if _same_value(command_value, current_view):
             return {"changed": False, **plan}
 
         guard[entry.entry_id] = time.monotonic()
@@ -280,14 +324,32 @@ async def _do_write(hass, entry, client, setting, name, value, dry_run, guard, c
         prefix = f"{setting.block}[{setting.index}]:"
         touched = [line for line in changed if line.startswith(prefix)]
         unexpected = [line for line in changed if not line.startswith(prefix)]
-        landed = bool(touched) and _same_value(after[setting.block][setting.index], command_value)
+        if setting.packed_pos is not None:
+            after_char = _packed_char(after[setting.block][setting.index], setting.packed_pos)
+            landed = after_char == (command_value.lstrip("0") or "0")
+            # Inside a packed field only the target character may move.
+            packed_ok = len(after[setting.block][setting.index]) == len(current_text) and [
+                i for i, (a, b) in enumerate(
+                    zip(current_text, after[setting.block][setting.index])
+                ) if a != b
+            ] == [setting.packed_pos]
+            if touched and not packed_ok:
+                unexpected = unexpected + touched
+        else:
+            landed = bool(touched) and _same_value(
+                after[setting.block][setting.index], command_value
+            )
 
         if unexpected or not landed:
             # Restore with the command's own formatting, never the block's padded
             # field ('029.1' in the block, '29.1' on the wire).
-            current_cmd = setting.fmt.format(
-                int(_as_number(current_text)) if setting.step >= 1 else _as_number(current_text)
-            )
+            if setting.packed_pos is not None:
+                old_char = _packed_char(current_text, setting.packed_pos) or "0"
+                current_cmd = setting.fmt.format(int(old_char))
+            else:
+                current_cmd = setting.fmt.format(
+                    int(_as_number(current_text)) if setting.step >= 1 else _as_number(current_text)
+                )
             restore = await client.async_send_raw(write_frame(f"{setting.command}{current_cmd}"))
             residual = _diff(before, await _snapshot(client))
             raise HomeAssistantError(
@@ -336,6 +398,7 @@ SCHEMA_WRITE = vol.Schema(
         vol.Required("setting"): vol.In(sorted(SETTINGS)),
         vol.Required("value"): vol.Coerce(float),
         vol.Optional("dry_run", default=False): bool,
+        vol.Optional("confirm", default=False): bool,
         vol.Optional("entry_id"): str,
     }
 )
