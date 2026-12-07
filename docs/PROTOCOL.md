@@ -320,6 +320,29 @@ write inside `HEEP2[16] = 95000`, which looks like the second output's capacity 
 and the discharge time in the last three. Until that is bisected they stay out of the allow-list, since
 a write that cannot be verified must not be exposed.
 
+The charge window is **readable but not writable over BLE**. It lives in `HEEP2[11]` as start and end
+hour, two digits each (`0001` = 00:00–01:00, `1122` = 11:00–22:00). Setting it from the vendor app works
+— the block changed from `0000` to `0001` — but every frame tried here is answered `NAKss`:
+
+`^S???ACCT0001`, `^S651ACCT0001`, `^S001ACCT0001`, `^S???ACCT0`, `ACCT0`, `ACCT0001`, `ACCT0000`,
+`ACCT00000`, `^S001ACCT0`, `^S???ACCT0000`, `PLST0`, `^S001PLST0`, `^S???PLST0001`.
+
+Replacing the `???` placeholder with the serial's last three digits or with `000` changes nothing, and the
+packed form the protocol definition implies (`ACCT` + four digits) is refused as well. The same applies
+to the feed-in window (`PLST`). Whatever the logger sends for these when the cloud asks, it is not a
+frame this firmware accepts from the UART side — so the integration can display the window but cannot
+change it.
+
+### Commands known by name, format not yet verified on hardware
+
+`EZCTP` (CT zero power), `^S???ACCT`, `^S???PLST`, `^S???DALT` and `^S???DAT` (charge, feed-in and
+output windows, system clock).
+
+`PDSRS` and `PDDCGT` answer `ACK` with the current values (`PDSRS095`, `PDDCGT0000`) but both appear to
+write inside `HEEP2[16] = 95000`, which looks like the second output's capacity in the first two digits
+and the discharge time in the last three. Until that is bisected they stay out of the allow-list, since
+a write that cannot be verified must not be exposed.
+
 The charge and feed-in windows were tried in seven forms — `^S???ACCT0`, `ACCT0`, `ACCT00`,
 `ACCT0000`, `ACCT000000`, `^S001ACCT0`, `PLST0`, `^S001PLST0` — and every one is answered `NAKss`
 (repeating `ACCT0` three times gave the same answer, so the single silence seen first was a timeout).
