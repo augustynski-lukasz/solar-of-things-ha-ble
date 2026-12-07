@@ -323,8 +323,11 @@ a write that cannot be verified must not be exposed.
 The charge and feed-in windows were tried in seven forms — `^S???ACCT0`, `ACCT0`, `ACCT00`,
 `ACCT0000`, `ACCT000000`, `^S001ACCT0`, `PLST0`, `^S001PLST0` — and every one is answered `NAKss`
 (repeating `ACCT0` three times gave the same answer, so the single silence seen first was a timeout).
-The `^S???` prefix in the upstream notes is a placeholder for the device address, not literal text, and
-this firmware does not accept the window commands under either spelling. They are not reachable here.
+Filling the `???` with the serial's last three digits (`^S651ACCT0`, `^S000ACCT0`) is answered `NAKss`
+as well, so the address is not the problem: this firmware simply does not implement the window commands,
+even though the protocol definition carries them. A command appearing in the protocol table is a
+statement about the protocol family, not about the unit in front of you — it has to be proven by a
+same-value write before anything is built on it.
 
 Widths that differ from the obvious guess and cost a `NAKss` when missed: `PGFP` takes **five** digits
 (`PGFP03600`), `PDSRS` and `PDDLYT` take three, `PDDCGT` four.
