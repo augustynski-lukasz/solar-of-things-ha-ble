@@ -10,6 +10,8 @@ Local Bluetooth integration for the Siseli / WiFi Relabs **RWB1** data logger us
 > that exercises the write path without touching the inverter. Install it as a HACS custom
 > repository. Everything upstream does still works: the request shape is chosen at runtime.
 
+See [`CHANGELOG.md`](CHANGELOG.md) for what changed between versions.
+
 ## Current status
 
 **v0.3.0 — read and guarded write, verified on one machine**

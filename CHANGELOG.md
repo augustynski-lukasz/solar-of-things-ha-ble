@@ -1,0 +1,85 @@
+# Changelog
+
+All notable changes to this fork. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+The baseline is upstream [`keiprojects/solar-of-things-ha-ble`](https://github.com/keiprojects/solar-of-things-ha-ble)
+at **0.1.2**; everything below is what this fork adds on top of it.
+
+## [0.3.0] — 2026-12-07
+
+Read and guarded write, verified on an EASUN SMT-4KW-24V-WIFI (24 V) with an RWB1 logger.
+
+### Added
+
+- **`write_setting` service** covering 39 allow-listed settings — 22 numeric, 8 enum, 9 flags — each
+  with a range taken from this 24 V machine, a step, a per-write delta and the cross-field invariants
+  (`CV > float > cut-off`, `alarm >= cut-off`, `equalization > float`).
+- **Verification on every write**: snapshot of four blocks, `ACK` required, re-read of every block and
+  a diff of every field; anything that moved outside the target field is restored and the call fails.
+  A write that has not read back blocks the next one until it does.
+- **Extended tier**: six settings that change how the machine sources power refuse to run unless the
+  call carries `allow_extended: true` or the integration option is on — output source priority,
+  output mode, charger priority, battery type, PV feeding priority, grid connection function.
+- **`read_config` service** returning the four raw blocks plus a decoded view; fields that are still
+  unidentified appear under `_undecoded` by index instead of being guessed.
+- **Configuration in the poll**: `HEEP1`, `HEEP2`, `HBMS1`, `QPRTL` and `HIMSG1` are read with the
+  telemetry, so the enum settings are published as labels (`USE`, `SNU`, `UPS`, `SUB`, `On`/`Off`)
+  rather than raw digits — 53 entities in total.
+- **Schedule windows as sensors** (read-only) and **rated output voltage/frequency** as read-only
+  sensors that ship disabled.
+- **45 offline tests** — no Home Assistant, no dongle: protocol framing and checksums, the 24 V/48 V
+  range model, the block decoder, and the whole write cycle against a fake BLE client.
+- **`docs/PROTOCOL.md`**: transport, all 18 `CmdNo` values, framing, block field maps including the
+  packed words, the enum value lists, the proof that this firmware refuses the `^Snnn` framing, and a
+  table of every frame tried and refused.
+- **`docs/CREDITS.md`**: sources, links and their MIT notices.
+
+### Changed
+
+- Replies that are refusals (`NAK…`, `ACK…`) are recognised by prefix and never parsed as data, so a
+  rejected read cannot publish `NAKss` as a value.
+- Reads that exist in the protocol table send their real `CmdNo`; only writes use the placeholder,
+  which is what makes the bridge forward the frame verbatim.
+- README rewritten around what the integration actually is; version, entity count and test count are
+  no longer those of the read-only beta.
+
+### Fixed
+
+- Restore sends the command's own formatting (`PCVV29.1`) rather than the block's padded field
+  (`029.1`), which the inverter refuses with `NAKss`.
+- Two settings that shared a field or a command with another were removed — `equalization_enable`
+  (the field belongs to `backlight`, and `PBEQE` is already `equalization_mode`) and `bms_function`
+  (`bms_enable` covers the same field). A test now refuses any new duplicate.
+
+### Security
+
+- The integration makes **no network calls**: no HTTP client is imported and `iot_class` is
+  `local_polling`. Settings the logger only accepts from its own server link stay read-only.
+- Rated output voltage and frequency are **not in the allow-list at all**, so no flag can unlock
+  them; the firmware accepts `V230` and `F50`, and one frame would re-rate the machine.
+
+## [0.2.0] — 2026-12-06
+
+First working version for the protocol-36 logger.
+
+### Added
+
+- **gather protocol 36 support**: this generation selects the command with `CmdNo` and wants a bare
+  `0D` in `PL.Req`, while protocol 44 puts `<COMMAND>\r` there. Both shapes are tried at runtime and
+  the accepted one is remembered — no option to set, no firmware detection.
+- **AES key derived from the DTU ID**, so setup needs neither the vendor app nor a cloud account. The
+  derivation lives in `protocol.py`; a test pins it to a fixed vector.
+- Decoded telemetry for the seven read commands, battery power with the charging-positive sign
+  convention, and a 30 s poll.
+- `PROTOCOL_NOTES.md`: the second capture, what `RC=1` actually means, and the raw responses.
+
+### Fixed
+
+- A protocol-36 logger answering the protocol-44 request with `RC=1` is no longer reported as a key
+  problem — it is a payload problem, and the integration now retries the other shape.
+
+## [0.1.2] — upstream baseline
+
+Read-only BLE bridge for the RWB1 logger: GATT service, AES envelope, fragmentation, the seven
+decoded read commands and the keyless diagnostic mode. See the upstream repository.
