@@ -118,6 +118,16 @@ SETTINGS: dict[str, Setting] = {
                             dangerous=True),
     "grid_working_range": Setting("PGR", "{:02d}", "HEEP1", 3, 0, 1, 1, None, True,
                                   packed_pos=0, enum=(0, 1)),
+    # Located by editing the block and re-parsing it: HEEP1[3] pos 3, HEEP1[18] pos 0,
+    # HEEP1[8] pos 0. grid_connection_protocol_type is absent on purpose: its frame is
+    # ^S???RS02, the ^S family this firmware refuses.
+    "pv_energy_feeding_priority": Setting("PVENGUSE", "{:02d}", "HEEP1", 3, 0, 1, 1, None,
+                                          False, packed_pos=3, enum=(0, 1), tier=1),
+    "grid_connection_function": Setting("GRIDFEED", "{:02d}", "HEEP1", 18, 0, 1, 1, None,
+                                        False, packed_pos=0, enum=(0, 1),
+                                        dangerous=True, tier=1),
+    "output_mode": Setting("POPM", "{:02d}", "HEEP1", 8, 0, 4, 1, None, False,
+                           enum=(0, 1, 2, 3, 4), dangerous=True, tier=1),
     # Whole fields again: HEEP1[6] equalisation enable, HEEP1[9] BMS function.
     "equalization_enable": Setting("PBEQE", "{:d}", "HEEP1", 6, 0, 1, 1, None, False,
                                    enum=(0, 1), dangerous=True, tier=1),

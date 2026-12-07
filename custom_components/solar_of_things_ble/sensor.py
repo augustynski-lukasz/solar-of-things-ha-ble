@@ -92,6 +92,37 @@ SENSORS: tuple[SolarBLESensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     SolarBLESensorDescription(
+        key="pv_energy_feeding_priority",
+        name="PV Energy Feeding Priority",
+        icon="mdi:solar-power-variant",
+    ),
+    SolarBLESensorDescription(
+        key="grid_connection_function",
+        name="Grid Connection Function",
+        icon="mdi:transmission-tower",
+    ),
+    SolarBLESensorDescription(
+        key="output_mode",
+        name="Output Mode",
+        icon="mdi:power-plug",
+    ),
+    # Read-only by design: no allow-list entry exists for V or F, so these can never be
+    # written even with allow_extended. Hidden until the user asks for them.
+    SolarBLESensorDescription(
+        key="rated_voltage",
+        name="Rated Output Voltage",
+        icon="mdi:sine-wave",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    SolarBLESensorDescription(
+        key="rated_frequency",
+        name="Rated Output Frequency",
+        icon="mdi:sine-wave",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    SolarBLESensorDescription(
         key="output_source_priority",
         name="Output Source Priority",
         icon="mdi:source-branch",

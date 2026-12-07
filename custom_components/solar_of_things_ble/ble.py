@@ -501,6 +501,21 @@ class SolarOfThingsBLEClient:
                     parts[6], parts[6]
                 )
                 values["bms_function"] = ENUM_LABELS["bms_function"].get(parts[9], parts[9])
+                if len(packed) > 3:
+                    values["pv_energy_feeding_priority"] = ENUM_LABELS[
+                        "pv_energy_feeding_priority"
+                    ].get(packed[3], packed[3])
+                values["output_mode"] = ENUM_LABELS["output_mode"].get(parts[8], parts[8])
+                if len(parts[18]) > 0:
+                    values["grid_connection_function"] = ENUM_LABELS[
+                        "grid_connection_function"
+                    ].get(parts[18][0], parts[18][0])
+                # Rated voltage and frequency are readable but deliberately not writable
+                # (V230 / F50 are the frames behind the 230->120 V mistake), so they are
+                # published as diagnostics that stay disabled until asked for.
+                if len(packed) >= 11:
+                    values["rated_voltage"] = packed[8:11]
+                values["rated_frequency"] = "60" if freq[0] == "1" else "50"
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("HEEP1 read failed: %s", err)
 
