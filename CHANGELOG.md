@@ -6,6 +6,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 The baseline is upstream [`keiprojects/solar-of-things-ha-ble`](https://github.com/keiprojects/solar-of-things-ha-ble)
 at **0.1.2**; everything below is what this fork adds on top of it.
 
+## [0.3.4] — 2026-12-07
+
+### Fixed
+
+- `manifest.json` keys are ordered the way hassfest requires: `domain`, `name`, then alphabetical.
+  The previous release had them in their historical order, which hassfest rejects.
+
 ## [0.3.3] — 2026-12-07
 
 First release that passes `hassfest` and the HACS validation workflow.

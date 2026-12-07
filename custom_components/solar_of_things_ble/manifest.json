@@ -1,23 +1,23 @@
 {
   "domain": "solar_of_things_ble",
   "name": "Solar of Things BLE",
-  "version": "0.3.3",
-  "codeowners": [
-    "@keiprojects",
-    "@augustynski-lukasz"
-  ],
-  "config_flow": true,
-  "documentation": "https://github.com/augustynski-lukasz/solar-of-things-ha-ble",
-  "issue_tracker": "https://github.com/augustynski-lukasz/solar-of-things-ha-ble/issues",
-  "integration_type": "device",
-  "iot_class": "local_polling",
-  "dependencies": [
-    "bluetooth_adapters"
-  ],
   "bluetooth": [
     {
       "service_uuid": "0000fee7-0000-1000-8000-00805f9b34fb",
       "connectable": true
     }
-  ]
+  ],
+  "codeowners": [
+    "@keiprojects",
+    "@augustynski-lukasz"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
+  "documentation": "https://github.com/augustynski-lukasz/solar-of-things-ha-ble",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/augustynski-lukasz/solar-of-things-ha-ble/issues",
+  "version": "0.3.4"
 }
