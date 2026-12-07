@@ -137,7 +137,7 @@ real DTU ID, packet captures or device logs (see `SECURITY.md`).
 
 ## Writes (opt-in, guarded)
 
-Two services, registered once the integration is set up:
+Four services, registered once the integration is set up:
 
 ```yaml
 # change a setting (allow-listed, verified by read-back)
@@ -152,6 +152,19 @@ service: solar_of_things_ble.set_charge_current
 data:
   value: 50
 ```
+
+```yaml
+# read the whole configuration, decoded into named fields
+service: solar_of_things_ble.read_config
+response_variable: easun_config
+# easun_config.decoded.HEEP1.constant_charge_voltage_v -> 29.1
+# easun_config.decoded.HEEP1.battery_type -> "user"
+# easun_config.decoded.HEEP3.restart_voltage_after_low_power_v -> 26.5
+```
+
+`read_config` returns the raw blocks plus `config_map`'s decoding: every field whose meaning was
+confirmed against the vendor cloud gets a name, anything still unidentified appears under
+`_undecoded` by index rather than being guessed.
 
 Every write follows the same procedure: snapshot `HSTS`/`HEEP1`/`HEEP2`/`HEEP3` → refuse when a block
 is unreadable → validate the range, the step and the cross-field invariants (`CV > float > cut-off`,

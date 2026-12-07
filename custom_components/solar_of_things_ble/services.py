@@ -36,7 +36,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .ble import SolarOfThingsBLEClient, SolarOfThingsBLEError
 from .const import CONF_ADDRESS, CONF_AES_KEY, CONF_DTU_ID, CONF_MODEL, DOMAIN
-from . import models
+from . import config_map, models
 from .protocol import derive_key, normalise_key
 
 _LOGGER = logging.getLogger(__name__)
@@ -44,6 +44,7 @@ _LOGGER = logging.getLogger(__name__)
 SERVICE_WRITE = "write_setting"
 SERVICE_SET_CHARGE_CURRENT = "set_charge_current"
 SERVICE_SEND_RAW = "send_raw"
+SERVICE_READ_CONFIG = "read_config"
 
 # Field counts that identify a healthy block. A reply with a different shape is a
 # stale frame left over from a previous command, not data.
@@ -344,6 +345,8 @@ SCHEMA_SET_CHARGE = vol.Schema(
     }
 )
 
+SCHEMA_READ_CONFIG = vol.Schema({vol.Optional("entry_id"): str})
+
 SCHEMA_RAW = vol.Schema(
     {
         vol.Required("address"): str,
@@ -356,12 +359,30 @@ SCHEMA_RAW = vol.Schema(
 )
 
 
+async def _handle_read_config(call: ServiceCall) -> dict[str, Any]:
+    """Return the whole configuration, decoded into named fields."""
+    hass: HomeAssistant = call.hass
+    entry, client = await _client_for(hass, call.data.get("entry_id"))
+    try:
+        blocks = {name: " ".join(await _read_block(client, name)) for name in BLOCKS}
+        return {
+            "model": entry.data.get(CONF_MODEL) or None,
+            "blocks": blocks,
+            "decoded": config_map.decode_all(blocks),
+        }
+    except SolarOfThingsBLEError as err:
+        raise HomeAssistantError(f"BLE transport error: {err}") from err
+    finally:
+        await client.async_disconnect()
+
+
 async def async_setup_services(hass: HomeAssistant) -> None:
     """Register the services once."""
     registrations = (
         (SERVICE_WRITE, _handle_write, SCHEMA_WRITE),
         (SERVICE_SET_CHARGE_CURRENT, _handle_set_charge_current, SCHEMA_SET_CHARGE),
         (SERVICE_SEND_RAW, _handle_send_raw, SCHEMA_RAW),
+        (SERVICE_READ_CONFIG, _handle_read_config, SCHEMA_READ_CONFIG),
     )
     for name, handler, schema in registrations:
         if not hass.services.has_service(DOMAIN, name):

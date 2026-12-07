@@ -311,6 +311,11 @@ class SolarOfThingsBLEClient:
         """
         async with self._command_lock:
             client = await self._ensure_connected()
+            # The dongle sometimes emits the answer to the *previous* request a
+            # moment late; clearing twice around a short pause keeps a stale frame
+            # from being mistaken for this request's reply.
+            self._clear_response_queues()
+            await asyncio.sleep(0.25)
             self._clear_response_queues()
             envelope = {
                 "CID": 30024,

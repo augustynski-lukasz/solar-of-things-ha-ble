@@ -163,6 +163,52 @@ HBMS1  (00 0000000000000000 021.4 028.4 010.0 100 0000.0 0000.0 02981 000000
 
 Fields 0–2 (`2048`), 4, 7–14 are not identified.
 
+## 7a. Cross-check against the vendor cloud (2026-12-07)
+
+The cloud's device-properties payload for this unit lists the same values the EEPROM blocks hold,
+which confirms the index semantics above instead of leaving them as notes from another machine.
+Cloud labels are quoted so entities and dashboards can use familiar wording.
+
+| block[idx] | our value | cloud field (`nameDisplay`) |
+|---|---|---|
+| HEEP1[0] | `0` | `workingMode` SUB |
+| HEEP1[1] | `050` | `maximumTotalChargingCurrent` |
+| HEEP1[2] | `090` | `maxUtilityChargeCurrent` |
+| HEEP1[3] | `14200100230` | `mainsInputRange` UPS, `pvGridConnectionAgreement` mode4, `batteryType` USE, `overloadRestartFunction`, `inputSourcePromptFunction`, `overTemperatureRestartFunction`, `outputSetVoltage` 230 |
+| HEEP1[4] | `011` | `outputSetFrequency`, `automaticReturnToTheFirstPageFunction`, `chargingPriorityOrder` SNU |
+| HEEP1[5] | `1` | `buzzerFunction` |
+| HEEP1[6] | `1` | `lcdBackLighting` |
+| HEEP1[7] | `0` | `overloadToBypassFunction` |
+| HEEP1[9] | `0` | `bmsCommunicationControlFunction` |
+| HEEP1[10] | `010` | `bmsLowPowerSOC` |
+| HEEP1[11] | `020` | `bmsReturnsToMainsModeSOC` |
+| HEEP1[12] | `095` | `bmsReturnsToBatteryModeSOC` |
+| HEEP1[13] | `050` | `bmsAutomaticallyStartsSOCAfterLow` |
+| HEEP1[14] | `029.1` | `strongChargingVoltage` |
+| HEEP1[15] | `027.2` | `floatChargingVoltage` |
+| HEEP1[16] | `020.2` | `lowElectricLockVoltage` |
+| HEEP2[0] | `1` | `dualOutputMode`, `parallelMode` |
+| HEEP2[1] | `022.0` | `parallelModeTurnOffVoltage` |
+| HEEP2[2] | `020` | `parallelModeTurnOffSOC` |
+| HEEP2[3] | `022.0` | `batteryOvervoltageShutdownVoltage` — the cloud label looks wrong for this value |
+| HEEP2[4] | `022.5` | `returnToMainsModeVoltage` |
+| HEEP2[5] | `027.0` | `returnToBatteryModeVoltage` |
+| HEEP2[6] | `0` | `batteryEqualizationMode` |
+| HEEP2[7] | `029.2` | `batteryEqualizationVoltage` |
+| HEEP2[8] | `060` | `equalizationTime` |
+| HEEP2[9] | `120` | `equalizationOvertime` |
+| HEEP2[10] | `030` | `equalizationInterval` |
+| HEEP2[13] | `05` | `secondDelayTime` |
+| HEEP2[15] | `26.0` | `secondOutputBatteryVoltage` |
+| HEEP2[16] | `95000` | `secondOutputBatteryCapacity` 95 % |
+| HEEP3[4] | `026.5` | `restartVoltageAfterLowPower` |
+| HEEP3[5] | `03600` | `gridConnectedPowers` 3.6 kW |
+| HEEP3[6] | `150` | `batDisCurrLimit` |
+
+Two consequences worth keeping in mind: the cloud **does** carry settings our allow-list refuses to
+write (battery type, charger priority, grid range, AC input range, time windows), and the values we
+do write are exactly the ones the vendor exposes, so both paths agree on meaning and scale.
+
 ## 8. Write safety rules
 
 Writing an inverter setting is a one-way door: there is no undo, and a wrong value can disconnect
