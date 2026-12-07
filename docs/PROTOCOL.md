@@ -333,6 +333,14 @@ answers `NAKss` because it has no such command — which is also why `DAT` is re
 `PCP01`, `MUCHGC050` and `MNCHGC050` are accepted. Writes to the window are therefore possible only
 through the vendor's link, and the integration keeps them read-only.
 
+There is a second path worth knowing about, because it looks like a raw tunnel and is not:
+`POST /apis/remote/device/passthrough?deviceId=…` with `{"base64Input": "<frame>", "noOutput": false}`
+returns the answer base64-encoded. It answers `NAKss` to `HEEP2` — a command that works perfectly over
+BLE — and likewise to `QACCT` and to every `^SnnnACCT` variant. So it reaches the **logger's own parser**,
+not the inverter's UART, and that parser does not implement the schedule commands either. The window is
+written only by the vendor's configuration API (`/remote/device/config/write`, key/value), which is the
+one path this integration deliberately does not use.
+
 A prediction worth checking: when the window fires, the inverter should show a **charger-priority
 change** (`HEEP1[4]`), not a schedule write. If that is what appears at 00:00, the model above is
 confirmed on hardware.
