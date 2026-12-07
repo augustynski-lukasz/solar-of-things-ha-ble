@@ -321,6 +321,16 @@ SENSORS: tuple[SolarBLESensorDescription, ...] = (
         icon="mdi:bits", entity_category=EntityCategory.DIAGNOSTIC,
     ),
     SolarBLESensorDescription(
+        key="grid_connected_power_w", name="Grid Connected Power",
+        native_unit_of_measurement=UnitOfPower.WATT, device_class=SensorDeviceClass.POWER,
+        icon="mdi:transmission-tower", entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SolarBLESensorDescription(
+        key="grid_connected_current_a", name="Grid Connected Current",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE, device_class=SensorDeviceClass.CURRENT,
+        icon="mdi:current-ac", entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SolarBLESensorDescription(
         key="fan_1_speed_percent", name="Fan 1 Speed", native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT, icon="mdi:fan",
     ),

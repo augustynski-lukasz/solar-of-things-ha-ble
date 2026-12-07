@@ -452,6 +452,7 @@ class SolarOfThingsBLEClient:
         # Identity: this firmware has no named CmdNo for HIMSG1, so read it raw.
         try:
             info = await self.async_send_raw("48494d5347310d", cmd_no="hR6Y")  # HIMSG1
+            _LOGGER.debug("HIMSG1 raw -> %s", info)
             parts = [] if is_refusal(info) else info.strip().lstrip("(").split()
             if len(parts) >= 2 and self._frame_ok("HIMSG1", str(info)):
                 values["software_version"] = parts[0]
@@ -465,6 +466,7 @@ class SolarOfThingsBLEClient:
         # HBMS1 carries the BMS limits, which are otherwise invisible locally.
         try:
             dtype = await self.async_send_raw(b"QPRTL\r".hex().upper(), cmd_no="SUCV")
+            _LOGGER.debug("QPRTL raw -> %s", dtype)
             if dtype and not is_refusal(dtype) and self._frame_ok("QPRTL", str(dtype)):
                 values["device_type"] = dtype.strip().lstrip("(").strip()
         except Exception as err:  # noqa: BLE001
@@ -472,6 +474,7 @@ class SolarOfThingsBLEClient:
 
         try:
             bms = await self.async_send_raw(b"HBMS1\r".hex().upper(), cmd_no="Yavb")
+            _LOGGER.debug("HBMS1 raw -> %s", bms)
             parts = bms.strip().lstrip("(").split() if bms and not is_refusal(bms) else []
             if len(parts) >= 6 and self._frame_ok("HBMS1", str(bms)):
                 def _num(text: str) -> float | str:
@@ -491,6 +494,7 @@ class SolarOfThingsBLEClient:
         # published as their labels ("USE", "SNU") because a bare digit says nothing.
         try:
             heep1 = await self.async_send_raw(b"HEEP1\r".hex().upper(), cmd_no="93VQ")
+            _LOGGER.debug("HEEP1 raw -> %s", heep1)
             parts = heep1.strip().lstrip("(").split() if heep1 and not is_refusal(heep1) else []
             if parts and self._frame_ok("HEEP1", str(heep1)):
                 packed, freq = parts[3], parts[4]
@@ -529,6 +533,7 @@ class SolarOfThingsBLEClient:
         # only accepts them from its own server link. Showing them is still useful.
         try:
             heep2 = await self.async_send_raw(b"HEEP2\r".hex().upper(), cmd_no="dHrK")
+            _LOGGER.debug("HEEP2 raw -> %s", heep2)
             parts = heep2.strip().lstrip("(").split() if heep2 and not is_refusal(heep2) else []
             if parts and self._frame_ok("HEEP2", str(heep2)):
                 values["equalization_enable"] = "On" if parts[6] == "1" else "Off"

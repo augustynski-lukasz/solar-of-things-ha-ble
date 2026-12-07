@@ -169,8 +169,19 @@ Field numbers below are indices into the space-separated reply. The **write comm
 | `HTEMP` | `[0]` PV temperature, `[1]` inverter, `[2]` boost, `[3]` transformer, `[4]` max, `[5]`–`[6]` fan speeds — see below |
 | `HGEN` | `[0]`–`[1]` date and time, `[2]`–`[5]` daily, monthly, yearly, total kWh |
 
-The remaining positions of these blocks are not decoded; they are stable between polls but nothing
-uses them yet.
+### Positions that are stable but still unknown
+
+| block | positions | what we know |
+|---|---|---|
+| `HSTS` | `[3]` | a four-digit code (`1300` here), unchanged for days |
+| `HOP` | `[5]`, `[6]`, `[7]`, `[8]` | `[6]` tracks 3600, the unit's rated output |
+| `HGRID` | `[2]`–`[5]`, `[8]`, `[9]` | `[8]` is 3600 (connected power), `[9]` reads `10+00000` |
+| `HPV` | `[3]`–`[8]` | constant while PV is idle; worth another look with sun on the panels |
+| `HBAT` | `[6]`, `[7]` | bitfields, identical across polls |
+| `HGEN` | `[6]` | twelve zeros |
+
+Only `HGRID[8]` (connected power, 3600 W) and the leading number of `HGRID[9]` (connected current,
+10 A) are published, as diagnostics: both describe the installation rather than a live reading.
 
 ### `HTEMP` — the order is not the obvious one
 

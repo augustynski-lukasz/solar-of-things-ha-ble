@@ -6,6 +6,19 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 The baseline is upstream [`keiprojects/solar-of-things-ha-ble`](https://github.com/keiprojects/solar-of-things-ha-ble)
 at **0.1.2**; everything below is what this fork adds on top of it.
 
+## [0.3.12] — 2026-12-07
+
+### Added
+
+- **Grid Connected Power** (`HGRID[8]`, 3600 W) and **Grid Connected Current** (`HGRID[9]`, the
+  leading number of `10+00000`), as diagnostics: both describe the installation, not a live reading.
+- The raw replies of the five configuration commands are logged at debug level. Without them the
+  frames could only be reached with the diagnostic service, which fails while the coordinator holds
+  the link.
+- `docs/PROTOCOL.md` lists the positions that are still unidentified, so the next session does not
+  re-derive them: `HSTS[3]`, four of `HOP`, `HTEMP`'s flag word, most of `HPV`, the `HBAT` bitfields
+  and `HGEN[6]`.
+
 ## [0.3.11] — 2026-12-07
 
 ### Added

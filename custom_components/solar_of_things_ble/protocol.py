@@ -244,6 +244,16 @@ def parse_h_response(command: str, response: str) -> dict[str, Any]:
             out["grid_export_power_w"] = max(-mains_power, 0.0)
         if len(parts) > 7:
             out["grid_flow_direction_code"] = parts[7]
+        # [8] is the installation's connected power (03600 -> 3600 W on this unit) and
+        # [9] arrives as "10+00000", whose leading number is the connected current.
+        # Both are properties of the site rather than live measurements.
+        _set(out, "grid_connected_power_w", _float(parts, 8))
+        if len(parts) > 9:
+            head = str(parts[9]).split("+")[0].strip()
+            try:
+                out["grid_connected_current_a"] = float(head)
+            except ValueError:
+                pass
 
     elif command == "HOP":
         _set(out, "output_voltage_v", _float(parts, 0))
