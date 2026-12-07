@@ -325,6 +325,16 @@ changed, restore the old value and raise.
 
 ## 9. Quirks worth knowing
 
+**`CmdType` is ignored, and there is no property-based write over BLE.** Envelopes with
+`gatherDevProps`, `getDtuInfo`, `setDevProps`, `setSingleDevProps` and friends all came back with the
+same payload — the cached `HSTS` frame — because the dongle only acts on `PL.Req` and otherwise
+replies with its last status. So the vendor cloud does not write settings through BLE: the dongle
+holds its own outbound link to the server, receives the property names there (`batteryType`,
+`maximumTotalChargingCurrent`, the equalisation group, `systemTime` — the app groups them as Battery /
+Grid Connection / System / Time synchronization) and translates them into serial commands internally.
+Those translations are the only remaining unknown, and they can only be observed by tapping the
+dongle's UART while the cloud changes a setting.
+
 **The dongle sometimes answers the previous question.** A read issued right after another frame can
 come back with the earlier command's payload (a `HEEP1` request returning `HGEN` data) or with a
 queued `NAKss`; it arrives in bursts and clears after a few seconds. Anything reading through this

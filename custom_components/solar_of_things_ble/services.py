@@ -23,6 +23,7 @@ changed, restore the previous value and raise.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from dataclasses import dataclass
@@ -45,6 +46,7 @@ SERVICE_WRITE = "write_setting"
 SERVICE_SET_CHARGE_CURRENT = "set_charge_current"
 SERVICE_SEND_RAW = "send_raw"
 SERVICE_READ_CONFIG = "read_config"
+SERVICE_SEND_ENVELOPE = "send_envelope"
 
 # Field counts that identify a healthy block. A reply with a different shape is a
 # stale frame left over from a previous command, not data.
@@ -347,6 +349,16 @@ SCHEMA_SET_CHARGE = vol.Schema(
 
 SCHEMA_READ_CONFIG = vol.Schema({vol.Optional("entry_id"): str})
 
+SCHEMA_SEND_ENVELOPE = vol.Schema(
+    {
+        vol.Required("cmd_type"): str,
+        vol.Optional("payload"): vol.Any(dict, str),
+        vol.Optional("cmd_no", default="ABCD"): str,
+        vol.Optional("timeout", default=15.0): vol.Coerce(float),
+        vol.Optional("entry_id"): str,
+    }
+)
+
 SCHEMA_RAW = vol.Schema(
     {
         vol.Required("address"): str,
@@ -357,6 +369,30 @@ SCHEMA_RAW = vol.Schema(
         vol.Optional("full", default=False): bool,
     }
 )
+
+
+async def _handle_send_envelope(call: ServiceCall) -> dict[str, Any]:
+    """Diagnostics: send a custom envelope (cmd_type + payload) and return the reply."""
+    hass: HomeAssistant = call.hass
+    entry, client = await _client_for(hass, call.data.get("entry_id"))
+    payload = call.data.get("payload") or {}
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except ValueError as err:
+            raise HomeAssistantError(f"payload is not valid JSON: {err}") from err
+    try:
+        reply = await client.async_send_envelope(
+            str(call.data["cmd_type"]),
+            dict(payload),
+            str(call.data.get("cmd_no") or "ABCD"),
+            float(call.data.get("timeout") or 15.0),
+        )
+        return {"cmd_type": call.data["cmd_type"], "reply": reply}
+    except SolarOfThingsBLEError as err:
+        raise HomeAssistantError(f"BLE transport error: {err}") from err
+    finally:
+        await client.async_disconnect()
 
 
 async def _handle_read_config(call: ServiceCall) -> dict[str, Any]:
@@ -383,6 +419,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         (SERVICE_SET_CHARGE_CURRENT, _handle_set_charge_current, SCHEMA_SET_CHARGE),
         (SERVICE_SEND_RAW, _handle_send_raw, SCHEMA_RAW),
         (SERVICE_READ_CONFIG, _handle_read_config, SCHEMA_READ_CONFIG),
+        (SERVICE_SEND_ENVELOPE, _handle_send_envelope, SCHEMA_SEND_ENVELOPE),
     )
     for name, handler, schema in registrations:
         if not hass.services.has_service(DOMAIN, name):

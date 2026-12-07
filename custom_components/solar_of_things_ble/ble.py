@@ -346,6 +346,41 @@ class SolarOfThingsBLEClient:
             return response
         return extract_serial_response(response)
 
+    async def async_send_envelope(self, cmd_type: str, payload: dict | None = None,
+                                  cmd_no: str = "ABCD", timeout: float = 15.0) -> dict:
+        """Send a custom envelope and return the whole decrypted reply.
+
+        Used to probe whether the dongle understands property-based requests
+        (``PL`` carrying field names) in addition to the raw UART tunnel.
+        """
+        async with self._command_lock:
+            client = await self._ensure_connected()
+            self._clear_response_queues()
+            await asyncio.sleep(0.25)
+            self._clear_response_queues()
+            envelope = {
+                "CID": 30024,
+                "PL": {
+                    **(payload or {}),
+                    "Uart": {
+                        "BaudRate": 2400,
+                        "DataBit": 8,
+                        "ParityBit": "NONE",
+                        "StopBit": 1,
+                    },
+                    "CmdType": cmd_type,
+                    "CmdNo": cmd_no,
+                },
+            }
+            await self._write_application_payload(
+                client, encrypt_envelope(envelope, self.aes_key or "")
+            )
+            try:
+                async with asyncio.timeout(timeout):
+                    return await self._decoded_response_queue.get()
+            except TimeoutError:
+                return {}
+
     async def _read_with_reconnect(self, command: str, cmd_no: str) -> str:
         """Read one command; a link-level error triggers one reconnect + retry.
 
