@@ -311,11 +311,19 @@ def test_pop_is_a_whole_field_not_packed():
     assert command == "02"
 
 
-def test_new_enable_flags_are_tier_one_and_whole_fields():
-    assert tap.SETTINGS["equalization_enable"].tier == 1
-    assert tap.SETTINGS["bms_function"].tier == 1
-    assert tap._validate("equalization_enable", 1, BASELINE, "24")[0] == "1"
-    assert tap._validate("bms_function", 1, BASELINE, "24")[0] == "01"
+def test_no_two_settings_share_a_field_or_a_command():
+    """A duplicate would let one setting silently rewrite another's field."""
+    fields = {}
+    commands = {}
+    for name, setting in tap.SETTINGS.items():
+        spot = (setting.block, setting.index, setting.packed_pos)
+        assert spot not in fields, f"{name} and {fields.get(spot)} share {spot}"
+        fields[spot] = name
+        if setting.command:
+            assert setting.command not in commands, (
+                f"{name} and {commands.get(setting.command)} both use {setting.command}"
+            )
+            commands[setting.command] = name
 
 
 def test_enum_labels_cover_every_accepted_value():

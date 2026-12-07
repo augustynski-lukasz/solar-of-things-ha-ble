@@ -497,10 +497,7 @@ class SolarOfThingsBLEClient:
                     values["charger_priority"] = ENUM_LABELS["charger_priority"].get(
                         freq[2], freq[2]
                     )
-                values["equalization_enable"] = ENUM_LABELS["equalization_enable"].get(
-                    parts[6], parts[6]
-                )
-                values["bms_function"] = ENUM_LABELS["bms_function"].get(parts[9], parts[9])
+                values["bms_function"] = "On" if parts[9] == "1" else "Off"
                 if len(packed) > 3:
                     values["pv_energy_feeding_priority"] = ENUM_LABELS[
                         "pv_energy_feeding_priority"
@@ -525,6 +522,7 @@ class SolarOfThingsBLEClient:
             heep2 = await self.async_send_raw(b"HEEP2\r".hex().upper(), cmd_no="dHrK")
             parts = heep2.strip().lstrip("(").split() if heep2 and not is_refusal(heep2) else []
             if len(parts) >= 15:
+                values["equalization_enable"] = "On" if parts[6] == "1" else "Off"
                 values["ac_charging_window"] = _window(parts[11])
                 values["output_window"] = _window(parts[12])
                 values["output_open_stop_window"] = _window(parts[14])

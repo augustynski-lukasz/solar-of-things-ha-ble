@@ -48,12 +48,10 @@ ENUM_LABELS: dict[str, dict[str, str]] = {
     },
     "charger_priority": {"0": "CSO", "1": "SNU", "2": "OSO", "3": "SOR"},
     "grid_working_range": {"0": "APL", "1": "UPS"},
-    "equalization_enable": {"0": "Off", "1": "On"},
     "pv_energy_feeding_priority": {"0": "BLU", "1": "LBU"},
     "grid_connection_function": {"0": "Disable", "1": "Enable"},
     "output_mode": {
         "0": "Single", "1": "Parallel", "2": "L1 of 3 Phase",
         "3": "L2 of 3 Phase", "4": "L3 of 3 Phase",
     },
-    "bms_function": {"0": "Off", "1": "On"},
 }
