@@ -152,7 +152,7 @@ the config flow and the integration computes the application key locally, the sa
 firmware does — no phone app, no cloud call, no key extraction. The derivation lives in
 `protocol.py`; it is a device implementation detail and is deliberately not documented here.
 
-The portal's `DTU Secret` and `BLE Password` fields are **not** key material.
+`DTU Secret` and `BLE Password` are **not** key material.
 
 Treat the DTU ID as private data: it is per-device and it derives the protocol key. Do not commit a
 real DTU ID, packet captures or device logs (see `SECURITY.md`).

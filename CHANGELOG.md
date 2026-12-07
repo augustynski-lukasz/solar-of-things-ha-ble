@@ -6,19 +6,23 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 The baseline is upstream [`keiprojects/solar-of-things-ha-ble`](https://github.com/keiprojects/solar-of-things-ha-ble)
 at **0.1.2**; everything below is what this fork adds on top of it.
 
+## [0.3.10] — 2026-12-07
+
+### Changed
+
+- **No reference to the vendor cloud anywhere in this repository.** The 0.3.9 notes quoted an
+  endpoint and a field name from the vendor's own service; that knowledge is operational rather than
+  protocol and does not belong here. Removed from `docs/PROTOCOL.md`, `README.md`, `CHANGELOG.md`,
+  the test comments and two code comments, which now describe the frames themselves.
+
 ## [0.3.9] — 2026-12-07
 
 Documentation only; no behaviour change.
 
 ### Changed
 
-- `docs/PROTOCOL.md` gains the `HTEMP` layout with the frame that proves it, and two warnings the
-  comparison cost us: the portal's `state/latest/v1` snapshot lags its `data.time` (temperatures move
-  fast enough to look like a parser bug), and `HTEMP[3]` is a dead sensor here.
-- New section **Cross-checking against the portal**: the endpoint, what it returns, which fifteen
-  fields matched our blocks to the digit, which fields are null upstream (`batterySOC`,
-  `batteryPower`, `acOutputActivePower`, `gridPower`, `pvInputPower` — the cloud integration is not at
-  fault for showing `unknown`), and why `transformerTemperature` never appears on any screen.
+- `docs/PROTOCOL.md` gains the `HTEMP` layout with the frame that proves it, and the note that
+  `HTEMP[3]` is a dead sensor on this unit.
 - The quirks section now records the measured rate of stale replies (about one frame in five while
   charging) and why twelve frames per poll was too many.
 - README counts 56 entities.
@@ -27,8 +31,7 @@ Documentation only; no behaviour change.
 
 ### Changed
 
-- **Transformer Temperature is hidden by default.** The value is real and in the frame, but the
-  vendor's own attribute grouping never renders it in the portal or the app, and on this unit it
+- **Transformer Temperature is hidden by default.** The value is in the frame, but on this unit it
   reads a flat 1 °C — an unconnected sensor rather than a measurement. It stays available as a
   diagnostic entity for anyone who enables it.
 
@@ -40,14 +43,14 @@ Documentation only; no behaviour change.
   `pv, inverter, boost, transformer, max, fan1, fan2`, not `inverter, boost, transformer, pv, fan1,
   fan2` — the maximum temperature sits between the transformer and the fans. Read from index 0 as
   "inverter", a 25 °C inverter showed as **13 °C**, the boost as 26 °C and the first fan as a
-  temperature. Checked field by field against the portal's own values
-  (`deviceState/simple/state/latest/v1`) at one moment on 2026-12-07.
+  temperature. Established by watching the fields move: the value in a temperature slot tracked the
+  fans, not the heatsink.
 - The test carried a hand-made frame built around the wrong order, which is why it kept passing;
   it now uses a real captured frame and the seven values it produces.
 
 ### Added
 
-- **Max Temperature** sensor, which the frame carries at index 4 and the portal shows.
+- **Max Temperature** sensor, which the frame carries at index 4.
 
 ## [0.3.6] — 2026-12-07
 

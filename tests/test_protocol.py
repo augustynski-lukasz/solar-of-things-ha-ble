@@ -149,8 +149,8 @@ def test_real_smt4kw_payloads():
             {"pv_voltage_v": 0.0, "pv_power_w": 0.0},
         ),
         "HTEMP": (
-            # a real frame; the portal reported pv 13, inverter 26, boost 14,
-            # transformer 1, max 26, both fans 75 at the same moment
+            # a real captured frame: pv 13, inverter 25, boost 14, transformer 1,
+            # max 25, both fans 75
             "013 025 014 001 025 075 075 11000000000000000000",
             {
                 "pv_temperature_c": 13.0,

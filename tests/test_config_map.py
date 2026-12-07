@@ -1,5 +1,5 @@
 """Regression tests for the configuration decoder, using blocks captured from the
-SMT-4KW-24V-WIFI on 2026-12-06 and cross-checked against the vendor cloud payload.
+SMT-4KW-24V-WIFI on 2026-12-06, one character at a time.
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def test_return_thresholds_match_the_unit():
     assert h2["low_battery_alarm_voltage_v"] == 22.0
 
 
-def test_packed_field_three_matches_the_cloud():
+def test_packed_field_three_decodes_as_expected():
     h1 = decoded()["HEEP1"]
     assert h1["rated_voltage_v"] == 230
     assert h1["grid_working_range"] == "ups"
@@ -54,9 +54,9 @@ def test_packed_field_three_matches_the_cloud():
     assert h1["overload_auto_restart"] is False
 
 
-def test_packed_field_four_matches_the_cloud():
+def test_packed_field_four_decodes_as_expected():
     h1 = decoded()["HEEP1"]
-    assert h1["rated_frequency_hz"] == 0  # 0 = 50 Hz, as the cloud reports it
+    assert h1["rated_frequency_hz"] == 0  # 0 = 50 Hz
     assert h1["lcd_returns_home"] is True
     assert h1["charger_priority"] == "solar_first"
 

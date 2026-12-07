@@ -461,7 +461,7 @@ class SolarOfThingsBLEClient:
         except Exception as err:  # noqa: BLE001 - identity is optional
             _LOGGER.debug("HIMSG1 read failed: %s", err)
 
-        # QPRTL carries the device type code the cloud shows ("HPVINV08" here);
+        # QPRTL carries the device type code ("HPVINV08" here);
         # HBMS1 carries the BMS limits, which are otherwise invisible locally.
         try:
             dtype = await self.async_send_raw(b"QPRTL\r".hex().upper(), cmd_no="SUCV")

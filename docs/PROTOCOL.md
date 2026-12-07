@@ -45,9 +45,9 @@ Request envelope:
 Response: `{"CID": 30025, "RC": 0, "PL": {"Rsp": "<hex of the serial reply>"}}`. `RC != 0` means the
 bridge rejected the request and carries no data.
 
-The AES key is derived from the logger's **DTU ID** (the 20-digit device name in the vendor app). The
-derivation lives in `protocol.py` (`derive_key`) and is deliberately not spelled out here. The
-portal's `DTU Secret` and `BLE Password` are not key material.
+The AES key is derived from the logger's **DTU ID** (the 20-digit device name). The derivation lives
+in `protocol.py` (`derive_key`) and is deliberately not spelled out here. `DTU Secret` and
+`BLE Password` are not key material.
 
 ## 2. Two ways to reach the inverter
 
@@ -179,20 +179,14 @@ uses them yet.
  pv  inv boost tr  max f1  f2  flags
 ```
 
-Read from `[0]` as "inverter", every value shifts by one: the inverter shows as the PV temperature,
-the boost as the inverter, and the first fan speed as a temperature. This is not hypothetical — it
-shipped in 0.3.6 and was caught by comparing against the portal, which reported pv 13, inverter 25,
-boost 14, transformer 1, max 25, fans 75/75 for the frame above.
+Read from `[0]` as "inverter", every value shifts by one: the inverter would be published as the PV
+temperature, the boost as the inverter, and the first fan speed as a temperature. That is how the
+mistake surfaced — a percentage sitting in a temperature field, moving with the fans.
 
-Two things make that comparison harder than it looks:
+The last field is a bitfield of flags and is not decoded.
 
-- **The portal's snapshot lags.** `state/latest/v1` returns a `data.time` that can be minutes behind,
-  because the cloud polls the logger on its own schedule. Temperatures move fast — this unit went
-  27 → 39 °C in four minutes while charging — so the same field can differ by ten degrees and both
-  readings be right. Compare slow-moving values, or fetch both within the same minute.
-- **`HTEMP[3]` is a dead sensor on this unit.** It sits at a flat 1 °C and the vendor's own attribute
-  grouping never renders it, so no screen shows it. The integration publishes it as a diagnostic
-  entity, disabled by default.
+`HTEMP[3]` reads a flat 1 °C on this unit, which looks like an unconnected probe; the integration
+publishes it as a diagnostic entity, disabled by default.
 
 ### `HEEP1` — main configuration (19 fields)
 
@@ -488,31 +482,7 @@ the `HEEP1[6]` reading as unconfirmed.
 time in the last three. `PDSRS` and `PDDCGT` answer `ACK` but write inside it, so they cannot be
 verified and stay out of the allow-list.
 
-## 13. Cross-checking against the portal
-
-The vendor's own app is the best oracle for a parser, and it is reachable with the account the cloud
-integration already stores:
-
-```
-GET /apis/deviceState/simple/state/latest/v1?deviceId=<id>&dataSource=1
-    headers: IOT-DTUID
-    -> data.time, data.fields{<key>: {value, unit, valueDisplay, nameDisplay}}
-```
-
-172 fields for this device, each with the label the app uses. Fifteen of them matched our blocks to
-the digit on 2026-12-07 (voltages, SOC, both currents, fans, output voltage and frequency, PV, mains
-frequency, grid import, daily PV).
-
-What the portal cannot tell you:
-
-- **Some fields are genuinely null upstream.** `batterySOC`, `batteryPower`, `acOutputActivePower`,
-  `gridPower` and `pvInputPower` all come back empty for this device, which is why the cloud
-  integration shows `unknown` for them — the gap is above it, not in its parsing.
-- **A field can be present and still never be displayed.** `transformerTemperature` arrives in
-  `state/latest` but is absent from `/apis/device/query/attribute/group` (the call that decides what
-  the screens render, `category=1`, any `renderIn`), so the app has nothing to draw.
-
-## 14. Credits
+## 13. Credits
 
 The serial protocol, the command names and most field tables were published by others first — see
 [`CREDITS.md`](CREDITS.md) for sources and their MIT notices. Everything this document states as

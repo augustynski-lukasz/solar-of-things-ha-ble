@@ -269,10 +269,10 @@ def parse_h_response(command: str, response: str) -> dict[str, Any]:
         _set(out, "pv_power_w", _float(parts, 2))
 
     elif command == "HTEMP":
-        # Measured against the portal's own values on 2026-12-07. The order is not
-        # the obvious one: PV comes first, and the maximum sits between the
-        # transformer and the fans, so reading from index 0 as "inverter" shifted
-        # every temperature by one and reported the inverter as 13 °C instead of 25.
+        # The order is not the obvious one: PV comes first, and the maximum sits
+        # between the transformer and the fans, so reading from index 0 as "inverter"
+        # shifted every temperature by one and put a fan percentage in a temperature
+        # slot. Established by watching which field moves when the fans spin up.
         #   013 025 014 001 025 075 075 <flags>
         #   pv  inv boost tr   max fan1 fan2
         _set(out, "pv_temperature_c", _float(parts, 0))

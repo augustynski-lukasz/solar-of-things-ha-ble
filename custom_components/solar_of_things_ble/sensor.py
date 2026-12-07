@@ -291,9 +291,8 @@ SENSORS: tuple[SolarBLESensorDescription, ...] = (
         key="boost_temperature_c", name="Boost Temperature", device_class=SensorDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS, state_class=SensorStateClass.MEASUREMENT,
     ),
-    # Hidden by default: the field is in the frame and forwarded by the portal's API,
-    # but the vendor's own grouping never renders it, and on this unit it reads a flat
-    # 1 °C — which looks like an unconnected sensor rather than a measurement.
+    # Hidden by default: the field is in the frame, but on this unit it reads a flat
+    # 1 °C — an unconnected sensor rather than a measurement.
     SolarBLESensorDescription(
         key="transformer_temperature_c", name="Transformer Temperature", device_class=SensorDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS, state_class=SensorStateClass.MEASUREMENT,
