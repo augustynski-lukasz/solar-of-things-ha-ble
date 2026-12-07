@@ -286,6 +286,88 @@ block: HEEP3[5]  = 03600     command: PGFP3600
 Any comparison between a block field and a command value must be numeric, never textual — otherwise
 every write looks unconfirmed.
 
+## Write commands (derived from the vendor's frame generator)
+
+The cloud app never builds a serial frame itself. It asks the server to generate one, because the
+frames are owned by the gather protocol (`MH2081759`, verCode 36) rather than by the app. That
+generator can be queried, which yields the exact command and value format for every writable
+attribute — and it also settles the earlier NAKs: `PBEQV` wants **two** decimals (`PBEQV29.20`),
+`PDDLYT` wants **three** digits, and `PBEQ29.2` never existed.
+
+Method: `POST /apis/near/dtu/gen/device/config/write?protocolNo=MH2081759&verCode=36` with header
+`IOT-DTUID: <dtu serial>` and body `{"key": "<config attribute>", "value": "<value>"}`. The generator
+only *builds* the frame; nothing is sent to the inverter. Our CRC-16/XMODEM matched the server's on
+all 58 attributes, which is what makes local generation possible.
+
+| config attribute | command | value in the probe frame |
+|---|---|---|
+| `acChargingTime` | `^S???ACCT` | `1` |
+| `backlightOn` | `PDx` | `` |
+| `batteryConstantChargingVoltageSetting` | `PCVV` | `1.0` |
+| `batteryCutOffVoltageSetting` | `PSDV` | `1.0` |
+| `batteryEnergyGridFeedingTime` | `^S???PLST` | `1` |
+| `batteryEqualizationIntervalSetting` | `PBEQP` | `001` |
+| `batteryEqualizationModeEnableSetting` | `PBEQE` | `0` |
+| `batteryEqualizationTimeSetting` | `PBEQT` | `001` |
+| `batteryEqualizationTimeoutSetting` | `PBEQOT` | `001` |
+| `batteryEqualizationVoltageSetting` | `PBEQV` | `1.00` |
+| `batteryFloatChargingVoltageSetting` | `PBFT` | `1.0` |
+| `batteryRechargeVoltageSetting` | `PBCV` | `1.0` |
+| `batteryRedischargeVoltageSetting` | `PBDV` | `1.0` |
+| `batteryTypeSetting` | `PBT` | `00` |
+| `bmsFunctionEnableSetting` | `BMSC` | `00` |
+| `bmsLockMachineBatteryCapacity` | `BMSSDC` | `001` |
+| `buzzerOn` | `PDa` | `` |
+| `chargerPrioritySetting` | `PCP` | `00` |
+| `clearFaultInformation` | `FAULTC` | `` |
+| `clearPowerGeneration` | `^S???CLE` | `` |
+| `controlParametersToDefaultValue` | `PF` | `` |
+| `ctZeroPower` | `EZCTP` | `1000` |
+| `dischargeCurrentLimit` | `DISCC` | `001` |
+| `displayAutomaticallyReturnsToHomepage` | `PDk` | `` |
+| `dualOutputModeEnableSetting` | `PDAULC` | `00` |
+| `ecoMode` | `PDj` | `` |
+| `faultInformationStorage` | `PDz` | `` |
+| `gridConnectedCurrentSetting` | `PGFP` | `00001` |
+| `gridConnectionFunctionEnableSetting` | `GRIDFEED` | `00` |
+| `gridConnectionProtocolTypeSetting` | `^S???RS` | `00` |
+| `gridWorkingRangeSetting` | `PGR` | `00` |
+| `inputSourceDetectionPromptSound` | `PDy` | `` |
+| `invDualOutputTime` | `^S???DALT        ` | `1` |
+| `inverterStartupBatteryCapacity` | `BMSSRC` | `001` |
+| `inverterSystemClock` | `^S???DAT` | `1` |
+| `lowBatteryAlarmVoltageSetting` | `PSLV` | `1.0` |
+| `maximumChargingCurrentSetting` | `MNCHGC` | `001` |
+| `maximumMainsChargingCurrentSetting` | `MUCHGC` | `001` |
+| `outputModeSetting` | `POPM` | `00` |
+| `outputSourcePrioritySetting` | `POP` | `00` |
+| `overTemperatureAutomaticRestart` | `PDv` | `` |
+| `overloadAutomaticRestart` | `PDu` | `` |
+| `overloadToBypassOperation` | `PDb` | `` |
+| `parallelModeSetting` | `PDAULC` | `00` |
+| `parallelShutdownBatterySOCSetting` | `PDSDS` | `001` |
+| `parallelShutdownBatteryVoltageSetting` | `PDSDV` | `1.0` |
+| `pvEnergyFeedingPrioritySetting` | `PVENGUSE` | `00` |
+| `ratedFrequencySetting` | `F` | `50` |
+| `ratedVoltageSetting` | `V` | `220` |
+| `remoteActivationOfTheSecondOutput` | `DAULREMOTESW` | `0` |
+| `remoteOnOffSetting` | `MAINREMOTESW` | `1` |
+| `restoreBatteryDischargingBatteryCapacity` | `BMSU` | `2BC001` |
+| `restoreMainsChargingBatteryCapacity` | `BMSB` | `2UC001` |
+| `restoreSecondOutputBatCapacitySetting` | `PDSRS` | `001` |
+| `restoreSecondOutputBatteryVoltageSetting` | `PDSRV` | `1.0` |
+| `restoreSecondOutputDelayTimeSetting` | `PDDLYT` | `001` |
+| `secondOutputDischargeTimeSetting` | `PDDCGT` | `0001` |
+| `setSystemTime` | `^S???DAT ` | `10101000000` |
+
+Not exposed, by design: `ratedVoltageSetting` (`V220`), `ratedFrequencySetting` (`F50`),
+`outputSourcePrioritySetting`, `outputModeSetting`, `pvEnergyFeedingPrioritySetting`,
+`gridConnectionProtocolTypeSetting`, `gridConnectionFunctionEnableSetting`,
+`controlParametersToDefaultValue`, `clearFaultInformation`, `clearPowerGeneration`,
+`remoteOnOffSetting`, `remoteActivationOfTheSecondOutput`, `setSystemTime`, `inverterSystemClock`,
+`faultInformationStorage` and the `PDx/PDy/PDz` flag commands. Several of them are one frame away
+from changing the machine's rated output or wiping its configuration.
+
 ### Command support mapped without writing anything (2026-12-07)
 
 Each candidate command was sent with the value the inverter already holds, so a supported command

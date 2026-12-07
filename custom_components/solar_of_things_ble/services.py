@@ -97,6 +97,22 @@ SETTINGS: dict[str, Setting] = {
                                   packed_pos=0, enum=(0, 1)),
     "charger_priority": Setting("PCP", "{:02d}", "HEEP1", 4, 0, 3, 1, None, True,
                                 packed_pos=2, enum=(0, 1, 2, 3), dangerous=True),
+    # Commands below come from the vendor's own frame generator (see
+    # docs/PROTOCOL.md, section "Command table"). Formats are copied from the
+    # frames it produced byte for byte, and our CRC matched the server's on
+    # every one of them.
+    "equalization_mode": Setting("PBEQE", "{:d}", "HEEP2", 6, 0, 1, 1, None, True,
+                                 enum=(0, 1)),
+    "equalization_voltage": Setting("PBEQV", "{:.2f}", "HEEP2", 7, 27.0, 30.0, 0.1, 0.4, True),
+    "equalization_time": Setting("PBEQT", "{:03d}", "HEEP2", 8, 5, 900, 1, None, True),
+    "equalization_timeout": Setting("PBEQOT", "{:03d}", "HEEP2", 9, 5, 900, 1, None, True),
+    "equalization_interval": Setting("PBEQP", "{:03d}", "HEEP2", 10, 1, 90, 1, None, True),
+    "second_output_voltage": Setting("PDSRV", "{:.1f}", "HEEP2", 15, 24.0, 28.0, 0.1, 0.5, True),
+    "second_output_off_soc": Setting("PDSDS", "{:03d}", "HEEP2", 2, 5, 95, 1, None, True),
+    "bms_low_power_soc": Setting("BMSSDC", "{:03d}", "HEEP1", 10, 5, 95, 1, None, True),
+    "bms_return_to_mains_soc": Setting("BMSB2UC", "{:03d}", "HEEP1", 11, 5, 95, 1, None, True),
+    "bms_return_to_battery_soc": Setting("BMSU2BC", "{:03d}", "HEEP1", 12, 5, 100, 1, None, True),
+    "bms_auto_start_soc": Setting("BMSSRC", "{:03d}", "HEEP1", 13, 5, 95, 1, None, True),
 }
 
 # Cross-field sanity: a value inside its own range can still break the battery or
