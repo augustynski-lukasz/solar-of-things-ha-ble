@@ -108,8 +108,9 @@ ljulina's notes. Documentation only; no code was copied.
   positions inside the packed words and the ten-entry battery-type enum.
 * The **`^S` refusal proof** (a working command turns into `NAKss` when the `^Snnn` prefix is added),
   which separates "unsupported command" from "wrong framing" for anyone hitting the same wall.
-* The finding that the charge and feed-in windows live in the logger rather than the inverter, so they
-  are readable here but deliberately read-only.
+* The observation, on this unit, that the charge and feed-in windows are held by the logger rather than
+  the inverter — hence readable here but deliberately read-only. This is a property of one hardware
+  combination, not of the protocol.
 * An **offline test suite** (45 tests, no Home Assistant, no dongle) that exercises the allow-list, the
   diff, the restore path and the pending-write guard, plus a duplicate-detection test that refuses two
   settings sharing one field or one command.

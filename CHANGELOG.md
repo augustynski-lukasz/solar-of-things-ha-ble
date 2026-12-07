@@ -6,6 +6,25 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 The baseline is upstream [`keiprojects/solar-of-things-ha-ble`](https://github.com/keiprojects/solar-of-things-ha-ble)
 at **0.1.2**; everything below is what this fork adds on top of it.
 
+## [0.3.5] — 2026-12-07
+
+Documentation accuracy; no code change.
+
+### Changed
+
+- `docs/PROTOCOL.md` now opens with a scope table, because two independent things decide whether the
+  notes hold and they are easy to conflate: the **inverter** (EASUN SMT-4KW-24V-WIFI) and the **logger
+  firmware** (`V1.44.5_SolarV63`, gather protocol 36, UART tunnel). Other dongle firmware speaks
+  Modbus instead, and other inverter models may store the schedule windows themselves.
+- Two conclusions are scoped accordingly: the charge and feed-in windows being held by the logger is a
+  property of this pair of devices, not of the protocol, and nothing here rules out an inverter that
+  implements `ACCT`. The same caveat was applied to `README.md` and `docs/CREDITS.md`.
+
+### Fixed
+
+- `README.md` said "four services"; the integration registers five (`write_setting`,
+  `set_charge_current`, `read_config`, `send_raw`, `send_envelope`).
+
 ## [0.3.4] — 2026-12-07
 
 ### Fixed

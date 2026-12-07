@@ -131,6 +131,10 @@ The RWB1 bridge uses one of two request shapes, and they are mutually exclusive:
 | gather protocol 44 (captured 2026-08) | `<COMMAND>\r` as hex — `HBAT\r` = `484241540D` | from `Req` |
 | gather protocol 36 (verified 2026-12, `V1.44.5_SolarV63`) | a bare carriage return `0D` | from `CmdNo` |
 
+Some RWB1 firmware does not expose the serial tunnel at all and speaks Modbus instead
+(`zaskar2097/easun_rwb1` documents that variant); this integration does not handle it, and the
+framing below applies only to the UART-tunnel firmware.
+
 A protocol-36 logger answers the protocol-44 shape with `{"CID":30025,"RC":1}` and no payload. The
 AES key is irrelevant in that case, so the failure looks like a key problem when it is a payload
 problem. This integration tries both shapes, remembers the one that was accepted, and only fails when
@@ -156,13 +160,16 @@ real DTU ID, packet captures or device logs (see `SECURITY.md`).
 ## No cloud, by construction
 
 The integration makes **no network calls at all** — no HTTP client is imported, `manifest.json` declares
-`iot_class: local_polling`, and everything goes over the BLE link to the logger. Settings that the
-logger only accepts from its own server link (the charge and feed-in windows) are therefore exposed as
-**read-only**: they appear in `read_config`, and no service can change them.
+`iot_class: local_polling`, and everything goes over the BLE link to the logger. On this hardware the
+charge and feed-in windows are held by the logger rather than the inverter, so no frame we can send
+reaches them; they appear in `read_config` and are exposed as **read-only** sensors, and no service can
+change them. That is a property of this logger/inverter pair, not a statement about the protocol —
+another model may implement the windows in the inverter, in which case they would be writable.
 
 ## Writes (opt-in, guarded)
 
-Four services, registered once the integration is set up:
+Five services, registered once the integration is set up — `write_setting`, `set_charge_current`,
+`read_config`, and the two diagnostics `send_raw` and `send_envelope`:
 
 ```yaml
 # change a setting (allow-listed, verified by read-back)

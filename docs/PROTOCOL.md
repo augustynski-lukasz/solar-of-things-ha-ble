@@ -7,6 +7,17 @@ Everything below was verified on an **EASUN SMT-4KW-24V-WIFI** with an **RWB1** 
 Where this document says "verified", it means observed on the unit described above, not read in a
 datasheet.
 
+### What this applies to
+
+Two independent things decide whether these notes hold, and they are easy to conflate:
+
+| axis | this document | elsewhere |
+|---|---|---|
+| inverter | EASUN SMT-4KW-24V-WIFI, 24 V pack, `HPVINV08` type code | other models may store the schedule windows themselves, in which case `ACCT`-style commands could be supported — nothing here rules that out |
+| logger firmware | RWB1 `V1.44.5_SolarV63`, gather protocol 36 — a raw UART tunnel at 2400 8N1 | other RWB1 firmware speaks **Modbus** over its link instead; `zaskar2097/easun_rwb1` documents that variant, and none of the framing below applies to it |
+
+Everything here is a description of one inverter plus one logger firmware, not of "the EASUN protocol".
+
 ---
 
 ## 1. Transport: BLE
@@ -325,11 +336,16 @@ four-digit form with and without checksum, `^Snnn` variants with the placeholder
 addresses, the hyphenated range, the tilde form, the comma-separated form, and the bare command with
 both checksum scopes.
 
-The reason is structural rather than a syntax puzzle: on WiFi kits the logger keeps the schedule in
-its own flash, syncs time from the server and at the appointed hour sends ordinary commands to the
-inverter. Our bytes travel the BLE→UART bridge straight to the inverter, which has no such command —
-the same reason `DAT` is refused while `PCVV` is accepted. The integration therefore treats the
-windows as read-only.
+The reason is structural rather than a syntax puzzle, but it is **specific to this hardware
+combination**, meaning both the inverter and the logger firmware. On this unit — EASUN SMT-4KW-24V
+with an RWB1 logger on `V1.44.5_SolarV63` / gather protocol 36 — the schedule is held by the logger: the app writes it, `HEEP2[11]` changes, and the logger is what acts on
+it. Our bytes travel the BLE→UART bridge straight to the inverter, which has no such command, so
+`DAT` is refused while `PCVV` is accepted.
+
+Another firmware may implement the windows in the inverter itself; nothing measured here rules that
+out, and the serial notes published for the 48 V SMT-III describe a window field on the inverter side.
+Do not carry the "the logger owns the schedule" conclusion over to a different model — on a unit that
+does implement `ACCT`, the same command would answer `ACK`.
 
 ## 9. What was tried and refused
 
