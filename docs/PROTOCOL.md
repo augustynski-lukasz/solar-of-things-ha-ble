@@ -313,7 +313,15 @@ mode), `PVENGUSE%02d` (PV feeding priority), `GRIDFEED%02d`, `^S???RS%02d` (grid
 ### Commands known by name, format not yet verified on hardware
 
 `EZCTP` (CT zero power), `^S???ACCT`, `^S???PLST`, `^S???DALT` and `^S???DAT` (charge, feed-in and
-output windows, system clock). Each needs a same-value probe on the unit before it can be exposed.
+output windows, system clock).
+
+`PDSRS` and `PDDCGT` answer `ACK` with the current values (`PDSRS095`, `PDDCGT0000`) but both appear to
+write inside `HEEP2[16] = 95000`, which looks like the second output's capacity in the first two digits
+and the discharge time in the last three. Until that is bisected they stay out of the allow-list, since
+a write that cannot be verified must not be exposed.
+
+`^S???ACCT0` and `^S???PLST0` are answered `NAKss`, so the charge and feed-in windows do not take that
+form on this firmware.
 
 Widths that differ from the obvious guess and cost a `NAKss` when missed: `PGFP` takes **five** digits
 (`PGFP03600`), `PDSRS` and `PDDLYT` take three, `PDDCGT` four.

@@ -152,6 +152,9 @@ SETTINGS: dict[str, Setting] = {
                           literals={0: "BMSC00", 1: "BMSC01"}, dangerous=True),
     "dual_output_mode": Setting("", "", "HEEP2", 0, 0, 1, 1, None, True,
                                 literals={0: "PDAULC00", 1: "PDAULC01"}, dangerous=True),
+    "second_output_shutdown_voltage": Setting("PDSDV", "{:.1f}", "HEEP2", 1, 20.0, 26.0, 0.1, 0.5, True),
+    "second_output_restore_delay": Setting("PDDLYT", "{:03d}", "HEEP2", 13, 0, 60, 1, None, True),
+    "grid_connected_power_limit": Setting("PGFP", "{:05d}", "HEEP3", 5, 0, 5000, 10, 500, True),
 }
 
 # Cross-field sanity: a value inside its own range can still break the battery or
