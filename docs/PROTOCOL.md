@@ -267,6 +267,9 @@ the value the unit already held and reading the field back.
 | `PBEQP{:03d}` | 3 digits | equalization interval (days) | `HEEP2[10]` |
 | `PDSDS{:03d}` | 3 digits | second output off SOC | `HEEP2[2]` |
 | `PDSRV{:0.1f}` | 1 decimal | second output restore voltage | `HEEP2[15]` |
+| `PDSDV{:0.1f}` | 1 decimal | second output shutdown voltage | `HEEP2[1]` |
+| `PGFP{:05d}` | **5 digits** | grid-connected power limit (W) | `HEEP3[5]` |
+| `PDDLYT{:03d}` | 3 digits | second output restore delay (min) | `HEEP2[13]` |
 | `BMSSDC{:03d}` | 3 digits | BMS low power SOC | `HEEP1[10]` |
 | `BMSB2UC{:03d}` | 3 digits | BMS returns to mains SOC | `HEEP1[11]` |
 | `BMSU2BC{:03d}` | 3 digits | BMS returns to battery SOC | `HEEP1[12]` |
@@ -309,11 +312,11 @@ mode), `PVENGUSE%02d` (PV feeding priority), `GRIDFEED%02d`, `^S???RS%02d` (grid
 
 ### Commands known by name, format not yet verified on hardware
 
-`PGFP` (grid-connected current limit), `PDSDV` (second output shutdown voltage), `PDSRS`, `PDDLYT`,
-`PDDCGT` (second output restore and timing), `EZCTP` (CT zero power), `BMSC` (BMS function enable),
-`PDAULC` (dual output), `PDa/PDb/PDj/PDk/PDu/PDv/PDy` (buzzer, backlight, ECO, return-to-home,
-overload and overtemperature restart, input prompt), `^S???ACCT`, `^S???PLST`, `^S???DALT`
-(charge/output windows). Each needs a same-value probe on the unit before it can be exposed.
+`EZCTP` (CT zero power), `^S???ACCT`, `^S???PLST`, `^S???DALT` and `^S???DAT` (charge, feed-in and
+output windows, system clock). Each needs a same-value probe on the unit before it can be exposed.
+
+Widths that differ from the obvious guess and cost a `NAKss` when missed: `PGFP` takes **five** digits
+(`PGFP03600`), `PDSRS` and `PDDLYT` take three, `PDDCGT` four.
 
 ### Command support mapped without writing anything (2026-12-07)
 
