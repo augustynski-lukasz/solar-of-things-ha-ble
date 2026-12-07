@@ -320,6 +320,23 @@ write inside `HEEP2[16] = 95000`, which looks like the second output's capacity 
 and the discharge time in the last three. Until that is bisected they stay out of the allow-list, since
 a write that cannot be verified must not be exposed.
 
+### Framing: this unit speaks bare ASCII, not PI17/PI18
+
+EASUN's hybrid family is often described with the `^Snnn` framing, where `nnn` is a three-digit
+**payload length** (`^S011ACCT0001<CRC><CR>`, the count covering the command, the CRC and the CR).
+That is not what this machine accepts. The decisive test is a command that works: bare
+
+```
+PCVV29.1<CRC><CR>      -> ACK
+^S011PCVV29.1<CRC><CR> -> NAKss
+```
+
+Same command, same value, same CRC — only the prefix differs, and the prefix alone turns an `ACK`
+into a `NAKss`. So every `^S` frame, well-formed or not, is refused here; the logger reads and writes
+bare commands terminated by `CR` with a CRC-16/XMODEM over the payload. This also means the literal
+`???` in the protocol definition is a **length placeholder**, not an address — a mistake worth knowing
+before spending an evening on address substitution.
+
 The charge window lives in `HEEP2[11]` as two **hours**, two digits each, with no minutes:
 `0001` = 00:00–01:00, `1122` = 11:00–22:00. It is readable and it can be changed from the vendor app,
 which moved the block from `0000` to `0001` — but **no frame we can build is accepted over BLE**. Every
