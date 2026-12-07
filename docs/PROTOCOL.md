@@ -320,6 +320,29 @@ write inside `HEEP2[16] = 95000`, which looks like the second output's capacity 
 and the discharge time in the last three. Until that is bisected they stay out of the allow-list, since
 a write that cannot be verified must not be exposed.
 
+The charge window lives in `HEEP2[11]` as two **hours**, two digits each, with no minutes:
+`0001` = 00:00–01:00, `1122` = 11:00–22:00. It is readable and it can be changed from the vendor app,
+which moved the block from `0000` to `0001` — but **no frame we can build is accepted over BLE**. Every
+one of these is answered `NAKss`:
+
+`^S???ACCT0001` · `^S???ACCT0001` without CRC · `^S651ACCT0001` · `^S001ACCT0001` · `^S934ACCT0001`
+· `ACCT0001` · `ACCT0001` without CRC · `ACCT0` · `ACCT0000` · `ACCT00000` · `^S???ACCT0000`
+· `^S???ACCT0000-0100` (with and without CRC) · `^S???ACCT00:00~01:00` · `PLST0` · `^S001PLST0`
+· `^S???PLST0001` · `^S???PLST0000-0100`
+
+So the packed four-digit form is the right shape, but the logger only accepts it from its own server
+link; the UART tunnel does not carry it. The feed-in window (`PLST`, `HEEP2`) behaves the same way.
+
+### Commands known by name, format not yet verified on hardware
+
+`EZCTP` (CT zero power), `^S???ACCT`, `^S???PLST`, `^S???DALT` and `^S???DAT` (charge, feed-in and
+output windows, system clock).
+
+`PDSRS` and `PDDCGT` answer `ACK` with the current values (`PDSRS095`, `PDDCGT0000`) but both appear to
+write inside `HEEP2[16] = 95000`, which looks like the second output's capacity in the first two digits
+and the discharge time in the last three. Until that is bisected they stay out of the allow-list, since
+a write that cannot be verified must not be exposed.
+
 The charge window is **readable but not writable over BLE**. It lives in `HEEP2[11]` as start and end
 hour, two digits each (`0001` = 00:00–01:00, `1122` = 11:00–22:00). Setting it from the vendor app works
 — the block changed from `0000` to `0001` — but every frame tried here is answered `NAKss`:
