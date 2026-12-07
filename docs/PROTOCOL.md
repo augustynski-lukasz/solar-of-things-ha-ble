@@ -333,6 +333,11 @@ answers `NAKss` because it has no such command — which is also why `DAT` is re
 `PCP01`, `MUCHGC050` and `MNCHGC050` are accepted. Writes to the window are therefore possible only
 through the vendor's link, and the integration keeps them read-only.
 
+The block value is **transient**: the logger writes the window when it is set and clears it
+(`0000`) once the interval has passed. `HEEP2[11]` read `0001` shortly after the app set 00:00–01:00
+and read `0000` again after the window had run, with both `dHrK` and the placeholder `CmdNo` agreeing.
+So a reader should treat the field as "the window currently pending", not as stored configuration.
+
 A prediction worth checking: when the window fires, the inverter should show a **charger-priority
 change** (`HEEP1[4]`), not a schedule write. If that is what appears at 00:00, the model above is
 confirmed on hardware.

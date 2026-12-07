@@ -316,9 +316,11 @@ class SolarOfThingsBLEClient:
         UART text, so metadata the dongle attaches (device identity, counters) can
         be inspected.
 
-        An unused ``CmdNo`` makes the dongle forward ``Req`` verbatim to the
-        inverter UART instead of running a command of its own; that is the only
-        way to reach the configuration/write commands over BLE.
+        Reads that exist in the protocol table pass their own ``CmdNo``; measured on
+        this logger, ``dHrK`` for HEEP2 answered 3 times out of 8 where the unused
+        placeholder answered none. Writes have no ``CmdNo`` in that table at all, and
+        there an unused one is required: it makes the dongle forward ``Req`` verbatim
+        to the inverter UART instead of running a command of its own.
         """
         async with self._command_lock:
             client = await self._ensure_connected()
@@ -439,7 +441,7 @@ class SolarOfThingsBLEClient:
 
         # Identity: this firmware has no named CmdNo for HIMSG1, so read it raw.
         try:
-            info = await self.async_send_raw("48494d5347310d")  # hex("HIMSG1\r")
+            info = await self.async_send_raw("48494d5347310d", cmd_no="hR6Y")  # HIMSG1
             parts = [] if is_refusal(info) else info.strip().lstrip("(").split()
             if len(parts) >= 2:
                 values["software_version"] = parts[0]
@@ -452,14 +454,14 @@ class SolarOfThingsBLEClient:
         # QPRTL carries the device type code the cloud shows ("HPVINV08" here);
         # HBMS1 carries the BMS limits, which are otherwise invisible locally.
         try:
-            dtype = await self.async_send_raw(b"QPRTL\r".hex().upper())
+            dtype = await self.async_send_raw(b"QPRTL\r".hex().upper(), cmd_no="SUCV")
             if dtype and not is_refusal(dtype):
                 values["device_type"] = dtype.strip().lstrip("(").strip()
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("QPRTL read failed: %s", err)
 
         try:
-            bms = await self.async_send_raw(b"HBMS1\r".hex().upper())
+            bms = await self.async_send_raw(b"HBMS1\r".hex().upper(), cmd_no="Yavb")
             parts = bms.strip().lstrip("(").split() if bms and not is_refusal(bms) else []
             if len(parts) >= 6:
                 def _num(text: str) -> float | str:
@@ -478,7 +480,7 @@ class SolarOfThingsBLEClient:
         # HEEP2 carries the schedule windows, which are read-only for us: the logger
         # only accepts them from its own server link. Showing them is still useful.
         try:
-            heep2 = await self.async_send_raw(b"HEEP2\r".hex().upper())
+            heep2 = await self.async_send_raw(b"HEEP2\r".hex().upper(), cmd_no="dHrK")
             parts = heep2.strip().lstrip("(").split() if heep2 and not is_refusal(heep2) else []
             if len(parts) >= 15:
                 values["ac_charging_window"] = _window(parts[11])
