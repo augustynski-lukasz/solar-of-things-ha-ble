@@ -438,6 +438,32 @@ class SolarOfThingsBLEClient:
         except Exception as err:  # noqa: BLE001 - identity is optional
             _LOGGER.debug("HIMSG1 read failed: %s", err)
 
+        # QPRTL carries the device type code the cloud shows ("HPVINV08" here);
+        # HBMS1 carries the BMS limits, which are otherwise invisible locally.
+        try:
+            dtype = await self.async_send_raw(b"QPRTL\r".hex().upper())
+            if dtype:
+                values["device_type"] = dtype.strip().lstrip("(").strip()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("QPRTL read failed: %s", err)
+
+        try:
+            bms = await self.async_send_raw(b"HBMS1\r".hex().upper())
+            parts = bms.strip().lstrip("(").split() if bms else []
+            if len(parts) >= 6:
+                def _num(text: str) -> float | str:
+                    try:
+                        return round(float(text), 1)
+                    except ValueError:
+                        return text
+
+                values["bms_discharge_voltage_limit"] = _num(parts[2])
+                values["bms_charge_voltage_limit"] = _num(parts[3])
+                values["bms_charge_current_limit"] = _num(parts[4])
+                values["bms_soc"] = _num(parts[5])
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("HBMS1 read failed: %s", err)
+
         self._last_values = dict(values)
         values["ble_connected"] = True
         values["probe_status"] = "decoded"
