@@ -166,11 +166,33 @@ Field numbers below are indices into the space-separated reply. The **write comm
 | `HOP` | `[0]` output voltage, `[1]` frequency, `[2]` apparent power, `[3]` active power, `[4]` load percent |
 | `HBAT` | `[0]` battery type code, `[1]` voltage, `[2]` SOC, `[3]` charge current, `[4]` discharge current, `[5]` bus voltage |
 | `HPV` | `[0]` PV voltage, `[1]` current, `[2]` power |
-| `HTEMP` | `[0]` inverter, `[1]` boost, `[2]` transformer, `[3]` PV temperature, `[4]`–`[5]` fan speeds |
+| `HTEMP` | `[0]` PV temperature, `[1]` inverter, `[2]` boost, `[3]` transformer, `[4]` max, `[5]`–`[6]` fan speeds — see below |
 | `HGEN` | `[0]`–`[1]` date and time, `[2]`–`[5]` daily, monthly, yearly, total kWh |
 
 The remaining positions of these blocks are not decoded; they are stable between polls but nothing
 uses them yet.
+
+### `HTEMP` — the order is not the obvious one
+
+```
+014 039 019 001 039 050 050 00000000000000000000
+ pv  inv boost tr  max f1  f2  flags
+```
+
+Read from `[0]` as "inverter", every value shifts by one: the inverter shows as the PV temperature,
+the boost as the inverter, and the first fan speed as a temperature. This is not hypothetical — it
+shipped in 0.3.6 and was caught by comparing against the portal, which reported pv 13, inverter 25,
+boost 14, transformer 1, max 25, fans 75/75 for the frame above.
+
+Two things make that comparison harder than it looks:
+
+- **The portal's snapshot lags.** `state/latest/v1` returns a `data.time` that can be minutes behind,
+  because the cloud polls the logger on its own schedule. Temperatures move fast — this unit went
+  27 → 39 °C in four minutes while charging — so the same field can differ by ten degrees and both
+  readings be right. Compare slow-moving values, or fetch both within the same minute.
+- **`HTEMP[3]` is a dead sensor on this unit.** It sits at a flat 1 °C and the vendor's own attribute
+  grouping never renders it, so no screen shows it. The integration publishes it as a diagnostic
+  entity, disabled by default.
 
 ### `HEEP1` — main configuration (19 fields)
 
@@ -434,6 +456,18 @@ come back with the earlier command's payload (`HEEP1` returning `HGEN` data) or 
 reader must validate the *shape* of the reply — field count per command — and retry; clearing the
 response queues twice around a short pause before sending reduces it.
 
+This is common enough to plan for, not a rare glitch: measured on 2026-12-07, about **one frame in
+five** came back stale while the inverter was charging. Parsed as `HBAT`, a `HEEP1` block produced
+50 V, a 14 200 100 230 A charging current and 710 GW of battery power, held for thirteen seconds —
+long enough for long-term statistics to record it and for the 27 V automations to read a false value.
+Field count is the discriminator: configuration blocks carry 19, 17 and 15 fields, telemetry at most
+12, so neither can pass for the other.
+
+**Twelve frames per poll is too many.** One poll is seven telemetry commands plus identity, type
+code, BMS limits and two configuration blocks. At a ten-second interval the logger fell behind and
+the stale answers above became frequent; at 30 s, with the five raw configuration frames read only
+every sixth cycle, it keeps up. Treat the interval as a floor rather than a default to tune down.
+
 **`CmdType` is ignored.** Envelopes with `gatherDevProps`, `setDevProps` and friends all return the
 cached `HSTS` frame. Property-based writes do not exist over BLE; the raw tunnel is the only path.
 
@@ -454,7 +488,31 @@ the `HEEP1[6]` reading as unconfirmed.
 time in the last three. `PDSRS` and `PDDCGT` answer `ACK` but write inside it, so they cannot be
 verified and stay out of the allow-list.
 
-## 13. Credits
+## 13. Cross-checking against the portal
+
+The vendor's own app is the best oracle for a parser, and it is reachable with the account the cloud
+integration already stores:
+
+```
+GET /apis/deviceState/simple/state/latest/v1?deviceId=<id>&dataSource=1
+    headers: IOT-DTUID
+    -> data.time, data.fields{<key>: {value, unit, valueDisplay, nameDisplay}}
+```
+
+172 fields for this device, each with the label the app uses. Fifteen of them matched our blocks to
+the digit on 2026-12-07 (voltages, SOC, both currents, fans, output voltage and frequency, PV, mains
+frequency, grid import, daily PV).
+
+What the portal cannot tell you:
+
+- **Some fields are genuinely null upstream.** `batterySOC`, `batteryPower`, `acOutputActivePower`,
+  `gridPower` and `pvInputPower` all come back empty for this device, which is why the cloud
+  integration shows `unknown` for them — the gap is above it, not in its parsing.
+- **A field can be present and still never be displayed.** `transformerTemperature` arrives in
+  `state/latest` but is absent from `/apis/device/query/attribute/group` (the call that decides what
+  the screens render, `category=1`, any `renderIn`), so the app has nothing to draw.
+
+## 14. Credits
 
 The serial protocol, the command names and most field tables were published by others first — see
 [`CREDITS.md`](CREDITS.md) for sources and their MIT notices. Everything this document states as

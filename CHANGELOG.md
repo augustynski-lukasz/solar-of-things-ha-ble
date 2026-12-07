@@ -6,6 +6,23 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 The baseline is upstream [`keiprojects/solar-of-things-ha-ble`](https://github.com/keiprojects/solar-of-things-ha-ble)
 at **0.1.2**; everything below is what this fork adds on top of it.
 
+## [0.3.9] — 2026-12-07
+
+Documentation only; no behaviour change.
+
+### Changed
+
+- `docs/PROTOCOL.md` gains the `HTEMP` layout with the frame that proves it, and two warnings the
+  comparison cost us: the portal's `state/latest/v1` snapshot lags its `data.time` (temperatures move
+  fast enough to look like a parser bug), and `HTEMP[3]` is a dead sensor here.
+- New section **Cross-checking against the portal**: the endpoint, what it returns, which fifteen
+  fields matched our blocks to the digit, which fields are null upstream (`batterySOC`,
+  `batteryPower`, `acOutputActivePower`, `gridPower`, `pvInputPower` — the cloud integration is not at
+  fault for showing `unknown`), and why `transformerTemperature` never appears on any screen.
+- The quirks section now records the measured rate of stale replies (about one frame in five while
+  charging) and why twelve frames per poll was too many.
+- README counts 56 entities.
+
 ## [0.3.8] — 2026-12-07
 
 ### Changed

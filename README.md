@@ -5,7 +5,7 @@ Local Bluetooth integration for the Siseli / WiFi Relabs **RWB1** data logger us
 > **This is a fork** of [keiprojects/solar-of-things-ha-ble](https://github.com/keiprojects/solar-of-things-ha-ble)
 > (`augustynski-lukasz/solar-of-things-ha-ble`) that goes well past the upstream read-only bridge:
 > a **DTU-ID → AES key** derivation so the vendor app is never needed, support for **gather protocol
-> 36** loggers (`CmdNo` selection instead of a raw `Req`), **53 entities** including the enum settings
+> 36** loggers (`CmdNo` selection instead of a raw `Req`), **56 entities** including the enum settings
 > as readable labels, **guarded writes** for 39 allow-listed settings, and an **offline test suite**
 > that exercises the write path without touching the inverter. Install it as a HACS custom
 > repository. Everything upstream does still works: the request shape is chosen at runtime.
@@ -21,7 +21,7 @@ ESPHome `bluetooth_proxy`. No extra hardware, no cloud, no vendor app.
 
 What you get:
 
-- **53 entities** — PV, grid, load, battery, temperatures, fans, energy counters, operating mode,
+- **56 entities** — PV, grid, load, battery, temperatures, fans, energy counters, operating mode,
   fault/status, BMS limits, and the configuration enums as **labels** (`USE`, `SNU`, `UPS`, `SUB`,
   `On`/`Off`) rather than raw digits. Two more (rated output voltage and frequency) exist but ship
   **disabled**: readable, never writable.
