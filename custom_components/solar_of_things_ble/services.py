@@ -68,6 +68,11 @@ RATE_LIMIT_WINDOW_S = 60.0
 DEVICE_MIN_INTERVAL_S = 10.0
 MAX_QUEUED_CALLS = 12
 
+# A write stays "pending" until the inverter has been read back and shows either the
+# new value (it landed) or the old one (it did not). Until then no further write is
+# accepted, so a silent failure can never be compounded by a second change.
+PENDING_KEY = f"{DOMAIN}_pending_write"
+
 
 @dataclass(frozen=True)
 class Setting:
@@ -349,6 +354,28 @@ async def _handle_write(call: ServiceCall) -> dict[str, Any]:
         return await _do_write(hass, entry, client, setting, name, value, dry_run, guard, call)
 
 
+
+async def _resolve_pending_write(hass, entry, client, setting: "Setting", name: str) -> None:
+    """Refuse a new write while the previous one is still unconfirmed."""
+    pending: dict[str, dict[str, float | str]] = hass.data.setdefault(PENDING_KEY, {})
+    state = pending.get(entry.entry_id)
+    if not state:
+        return
+    other = SETTINGS[str(state["setting"])]
+    values = await _read_block(client, other.block)
+    current = _field_number(other, values[other.index])
+    target = float(state["target"])
+    original = float(state["original"])
+    if abs(current - target) < 1e-9 or abs(current - original) < 1e-9:
+        pending.pop(entry.entry_id, None)
+        return
+    raise HomeAssistantError(
+        f"Previous write to {state['setting']} is still unconfirmed: the inverter shows "
+        f"{current:g}, expected {target:g} (applied) or {original:g} (unchanged). "
+        "Refusing another write until it is read back."
+    )
+
+
 async def _do_write(hass, entry, client, setting, name, value, dry_run, guard, call) -> dict[str, Any]:
     try:
         before = await _snapshot(client)
@@ -384,7 +411,15 @@ async def _do_write(hass, entry, client, setting, name, value, dry_run, guard, c
         if _same_value(command_value, current_view):
             return {"changed": False, **plan}
 
+        await _resolve_pending_write(hass, entry, client, setting, name)
+
         guard[entry.entry_id] = time.monotonic()
+        pending = hass.data.setdefault(PENDING_KEY, {})
+        pending[entry.entry_id] = {
+            "setting": name,
+            "target": float(value),
+            "original": _field_number(setting, current_text),
+        }
         reply = await client.async_send_raw(write_frame(f"{setting.command}{command_value}"))
         if not reply.lstrip("(").startswith("ACK"):
             raise HomeAssistantError(f"Inverter refused the write: {reply!r}")
@@ -422,12 +457,15 @@ async def _do_write(hass, entry, client, setting, name, value, dry_run, guard, c
                 )
             restore = await client.async_send_raw(write_frame(f"{setting.command}{current_cmd}"))
             residual = _diff(before, await _snapshot(client))
+            if not residual:
+                hass.data.get(PENDING_KEY, {}).pop(entry.entry_id, None)
             raise HomeAssistantError(
                 f"Write not confirmed: changed={changed or 'nothing'} "
                 f"unexpected={unexpected or 'none'} restore={restore!r} "
                 f"residual={residual or 'clean'}"
             )
 
+        hass.data.get(PENDING_KEY, {}).pop(entry.entry_id, None)
         _LOGGER.info("%s: %s -> %s (verified)", name, current_text, command_value)
         return {"changed": True, **plan, "ack": reply}
     except SolarOfThingsBLEError as err:
