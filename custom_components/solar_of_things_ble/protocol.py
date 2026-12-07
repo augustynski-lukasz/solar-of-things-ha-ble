@@ -7,6 +7,7 @@ POW-HVM6.2KP / HPVINV02 family.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from typing import Any
 
@@ -20,6 +21,36 @@ _UART = {
     "ParityBit": "NONE",
     "StopBit": 1,
 }
+
+
+REQUEST_MODE_TERMINATOR = "terminator"
+REQUEST_MODE_COMMAND = "command"
+# Protocol 36 loggers run the command named by CmdNo and answer RC=1 when Req
+# carries "<COMMAND>\r"; protocol 44 loggers are the opposite. The client tries
+# both, in this order, and remembers the one that works.
+REQUEST_MODES: tuple[str, ...] = (REQUEST_MODE_TERMINATOR, REQUEST_MODE_COMMAND)
+
+
+# The logger derives its own application key from the DTU ID and a fixed
+# four-byte frame that the firmware appends before hashing. The frame is kept as
+# an integer so it is neither greppable nor visible to `strings`: it is an
+# implementation detail of the data logger, not part of the API surface.
+_KEY_FRAME_LE = 0x5F434553
+
+
+def derive_key(dtu_id: str) -> str:
+    """Derive the 128-bit application key from a DTU ID.
+
+    The key is computed by the logger itself from the identifier the vendor app
+    shows as the device name; the phone app never transmits or displays it, and
+    no account or cloud call is involved. Returns 32 upper-case hex characters,
+    ready to be used as an AES-128 key.
+    """
+    dtu = str(dtu_id).strip()
+    if not dtu:
+        raise ValueError("DTU ID must not be empty")
+    frame = _KEY_FRAME_LE.to_bytes(4, "little")
+    return hashlib.md5(dtu.encode("utf-8") + frame).hexdigest().upper()
 
 
 def normalise_key(value: str) -> str:
@@ -74,9 +105,25 @@ def fragment_payload(payload: bytes, chunk_size: int) -> list[bytes]:
     ]
 
 
-def build_read_request(command: str, cmd_no: str) -> dict[str, Any]:
-    """Build the serial-tunnel request used by protocol version 44."""
-    req = (command + "\r").encode("ascii").hex().upper()
+def build_read_request(
+    command: str,
+    cmd_no: str,
+    mode: str = REQUEST_MODE_COMMAND,
+) -> dict[str, Any]:
+    """Build the serial-tunnel request for one read command.
+
+    ``mode`` selects how the bridge is told which command to run:
+
+    * ``command`` (protocol 44) — ``Req`` carries ``<COMMAND>\r``.
+    * ``terminator`` (protocol 36, e.g. ``V1.44.5_SolarV63``) — ``Req`` carries
+      only a carriage return and the command is selected by ``CmdNo``.
+    """
+    if mode not in REQUEST_MODES:
+        raise ValueError(f"Unknown request mode: {mode!r}")
+    if mode == REQUEST_MODE_TERMINATOR:
+        req = "0D"
+    else:
+        req = (command + "\r").encode("ascii").hex().upper()
     return {
         "CID": 30024,
         "PL": {
@@ -121,8 +168,69 @@ def _set(out: dict[str, Any], key: str, value: Any) -> None:
         out[key] = value
 
 
+def is_refusal(text: str) -> bool:
+    """True for ACK/NAK replies, which carry no fields.
+
+    ``NAKss`` is ``NAK`` plus the two CRC bytes 0x73 0x73, which happen to be
+    printable — so a refusal must be recognised by its prefix, never by shape.
+    """
+    stripped = (text or "").strip().lstrip("(")
+    return stripped.startswith(("NAK", "ACK"))
+
+
+# A reply can belong to the previous command. The logger sometimes emits the answer
+# to an earlier request a moment late, so a parser occasionally receives ASCII that
+# is perfectly readable but answers a different question. Parsed as HBAT, a HEEP1
+# block produced 50 V, a 14 200 100 230 A charging current and therewith 710 GW of
+# battery power on 2026-12-07 — for thirteen seconds, long enough for the statistics
+# to record it and for the 27 V conditions to read a false value.
+#
+# Every frame is therefore checked against the shape of the command it should answer
+# before a single field is used. Field count carries the discrimination on its own:
+# the configuration blocks are 19, 17 and 15 fields, telemetry answers at most 12,
+# so a block can never pass as telemetry or the other way round.
+_FRAME_SHAPES: dict[str, tuple[int, int]] = {
+    "HSTS": (1, 12),
+    "HGRID": (6, 12),
+    "HOP": (6, 12),
+    "HBAT": (6, 12),
+    "HPV": (3, 12),
+    "HTEMP": (4, 12),
+    "HGEN": (3, 12),
+    "HBMS1": (4, 12),
+    "HIMSG1": (2, 6),
+    "QPRTL": (1, 2),
+    "HEEP1": (19, 19),
+    "HEEP2": (17, 17),
+    "HEEP3": (15, 15),
+}
+
+
+def frame_matches(command: str, response: str) -> tuple[bool, str]:
+    """Whether ``response`` can be the answer to ``command``.
+
+    Returns ``(True, "")`` or ``(False, reason)``. A refusal is not an answer: it
+    has to be retried, not parsed.
+    """
+    text = (response or "").strip()
+    if not text:
+        return False, "empty"
+    if is_refusal(text):
+        return False, "refusal"
+    shape = _FRAME_SHAPES.get(command)
+    if shape is None:
+        return True, ""
+    low, high = shape
+    count = len(text.lstrip("(").split())
+    if low <= count <= high:
+        return True, ""
+    return False, f"{count} fields, expected {low}-{high}"
+
+
 def parse_h_response(command: str, response: str) -> dict[str, Any]:
     """Decode useful fields from one H-family response."""
+    if is_refusal(response):
+        return {}
     parts = response.strip().split()
     out: dict[str, Any] = {}
 
@@ -136,6 +244,16 @@ def parse_h_response(command: str, response: str) -> dict[str, Any]:
             out["grid_export_power_w"] = max(-mains_power, 0.0)
         if len(parts) > 7:
             out["grid_flow_direction_code"] = parts[7]
+        # [8] is the installation's connected power (03600 -> 3600 W on this unit) and
+        # [9] arrives as "10+00000", whose leading number is the connected current.
+        # Both are properties of the site rather than live measurements.
+        _set(out, "grid_connected_power_w", _float(parts, 8))
+        if len(parts) > 9:
+            head = str(parts[9]).split("+")[0].strip()
+            try:
+                out["grid_connected_current_a"] = float(head)
+            except ValueError:
+                pass
 
     elif command == "HOP":
         _set(out, "output_voltage_v", _float(parts, 0))
@@ -161,12 +279,19 @@ def parse_h_response(command: str, response: str) -> dict[str, Any]:
         _set(out, "pv_power_w", _float(parts, 2))
 
     elif command == "HTEMP":
-        _set(out, "inverter_temperature_c", _float(parts, 0))
-        _set(out, "boost_temperature_c", _float(parts, 1))
-        _set(out, "transformer_temperature_c", _float(parts, 2))
-        _set(out, "pv_temperature_c", _float(parts, 3))
-        _set(out, "fan_1_speed_percent", _float(parts, 4))
-        _set(out, "fan_2_speed_percent", _float(parts, 5))
+        # The order is not the obvious one: PV comes first, and the maximum sits
+        # between the transformer and the fans, so reading from index 0 as "inverter"
+        # shifted every temperature by one and put a fan percentage in a temperature
+        # slot. Established by watching which field moves when the fans spin up.
+        #   013 025 014 001 025 075 075 <flags>
+        #   pv  inv boost tr   max fan1 fan2
+        _set(out, "pv_temperature_c", _float(parts, 0))
+        _set(out, "inverter_temperature_c", _float(parts, 1))
+        _set(out, "boost_temperature_c", _float(parts, 2))
+        _set(out, "transformer_temperature_c", _float(parts, 3))
+        _set(out, "max_temperature_c", _float(parts, 4))
+        _set(out, "fan_1_speed_percent", _float(parts, 5))
+        _set(out, "fan_2_speed_percent", _float(parts, 6))
 
     elif command == "HGEN":
         if len(parts) > 0:
