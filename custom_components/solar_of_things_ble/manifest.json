@@ -1,7 +1,7 @@
 {
   "domain": "solar_of_things_ble",
   "name": "Solar of Things BLE",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "codeowners": [
     "@keiprojects"
   ],

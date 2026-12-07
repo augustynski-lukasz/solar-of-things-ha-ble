@@ -3,22 +3,36 @@
 Local Bluetooth integration for the Siseli / WiFi Relabs **RWB1** data logger used by Solar of Things with the **POW-HVM6.2KP / HPVINV02** H-family inverter protocol.
 
 > **This is a fork** of [keiprojects/solar-of-things-ha-ble](https://github.com/keiprojects/solar-of-things-ha-ble)
-> (`augustynski-lukasz/solar-of-things-ha-ble`, `v0.2.0`) that adds two things on top of upstream:
-> a **DTU-ID → AES key** derivation so the vendor app is not needed, and support for **gather
-> protocol 36** loggers (EASUN SMT-4KW-24V-WIFI, firmware `V1.44.5_SolarV63`), which select the
-> command from `CmdNo` and reject the upstream request shape with `RC=1`. Install it as a HACS
-> custom repository. Everything upstream does still works: the request shape is chosen at runtime.
+> (`augustynski-lukasz/solar-of-things-ha-ble`) that goes well past the upstream read-only bridge:
+> a **DTU-ID → AES key** derivation so the vendor app is never needed, support for **gather protocol
+> 36** loggers (`CmdNo` selection instead of a raw `Req`), **53 entities** including the enum settings
+> as readable labels, **guarded writes** for 39 allow-listed settings, and an **offline test suite**
+> that exercises the write path without touching the inverter. Install it as a HACS custom
+> repository. Everything upstream does still works: the request shape is chosen at runtime.
 
 ## Current status
 
-**v0.2.0 — hardware-specific read-only beta**
+**v0.3.0 — read and guarded write, verified on one machine**
 
-Two modes are available:
+Built and verified on an **EASUN SMT-4KW-24V-WIFI** with an RWB1 logger (`V1.44.5_SolarV63`) behind an
+ESPHome `bluetooth_proxy`. No extra hardware, no cloud, no vendor app.
 
-- **Keyless diagnostic mode:** only the BLE address is required. Setup validates the real RWB1 GATT service (`FEE7`, `FED5`, `FED6`) and adds the device even if the encrypted application probe does not answer.
-- **Decoded telemetry mode:** when the Solar of Things application AES key is available, requests and responses are encrypted/decrypted and inverter telemetry is exposed.
+What you get:
 
-No inverter setting writes are enabled.
+- **53 entities** — PV, grid, load, battery, temperatures, fans, energy counters, operating mode,
+  fault/status, BMS limits, and the configuration enums as **labels** (`USE`, `SNU`, `UPS`, `SUB`,
+  `On`/`Off`) rather than raw digits. Two more (rated output voltage and frequency) exist but ship
+  **disabled**: readable, never writable.
+- **39 writable settings** with range, step, per-write delta, cross-field invariants, `ACK`
+  requirement and a full read-back diff; anything that moved unexpectedly is restored and the call
+  fails. Six of them sit behind an `allow_extended` flag because they change how the machine sources
+  power.
+- **`read_config`** returns the whole configuration decoded into named fields, with anything still
+  unidentified reported by index instead of guessed.
+- **Two modes at setup** — keyless diagnostic (BLE address only, validates the real `FEE7/FED5/FED6`
+  GATT service) and decoded telemetry (with the AES key, derived from the DTU ID).
+- **Offline tests** — 45 of them, no Home Assistant, no dongle: protocol, ranges, the write cycle and
+  the restore path.
 
 ## What the Android HCI capture proves
 
@@ -40,7 +54,7 @@ The capture also shows the same 216-byte application request being sent as many 
 
 1. Open **HACS → Integrations**.
 2. Open **Solar of Things BLE**.
-3. Update/redownload to **v0.1.2**.
+3. Update/redownload to **v0.3.0**.
 4. Restart Home Assistant.
 5. Go to **Settings → Devices & services**.
 6. Use the automatically discovered **Solar of Things BLE** device, or add the integration manually.
@@ -94,7 +108,9 @@ The AES key is never logged.
 | `HTEMP` | `V4W3` |
 | `HGEN` | `COST` |
 
-When decoded mode is available, the integration exposes PV, load, grid, battery, operating mode, temperatures, energy generation and status/fault data.
+All 18 read commands known from the logger's gather protocol are listed in
+[`docs/PROTOCOL.md`](docs/PROTOCOL.md), together with the four configuration blocks and their field
+maps — including the positions inside the packed words, which is where the enum settings live.
 
 Battery power uses:
 
@@ -192,10 +208,17 @@ and diff **every** field of **every** block → if anything other than the targe
 the old value and raise. A 60 s cooldown applies, and the EEPROM budget (one write per cycle, ≥20 min
 apart, ≤20/day) stays in the automation, not here.
 
-Writable: nine numeric settings plus three enums (`battery_type`, `grid_working_range`,
-`charger_priority`). The enum commands take **two digits** — `PBT02`, not `PBT2`; the one-digit forms
-are answered `NAKss`. `battery_type` and `charger_priority` require `confirm: true` because they
-change charging behaviour.
+Writable: **39 settings**, split into 22 numeric, 8 enum and 9 flags. The enum commands take **two
+digits** — `PBT02`, not `PBT2`; the one-digit forms are answered `NAKss`, which looks exactly like "no
+such command". Widths differ across the table (`PGFP` wants five digits, `PBEQV` two decimals), so the
+full list with ranges lives in [`docs/PROTOCOL.md`](docs/PROTOCOL.md) and is checked against the code
+by the tests.
+
+Six settings are **extended** and refuse to run unless the call carries `allow_extended: true` (or the
+option is turned on): `output_source_priority`, `output_mode`, `charger_priority`, `battery_type`,
+`pv_energy_feeding_priority`, `grid_connection_function`. They change how the machine sources power,
+so the default surface stays conservative. Settings that change charging behaviour also need
+`confirm: true`.
 
 **What is deliberately not writable:** rated voltage and rated frequency (the firmware accepts
 `V%03u` and `F%u` — proven with the current values — and they stay unreachable on purpose), CT
@@ -213,6 +236,30 @@ The full protocol — envelope, frame format, every `HEEP*` field with the value
 Per-setting Home Assistant entities (numbers/selects) on top of `write_setting`, so the write automations
 can use ``number.*`` instead of service calls. The service layer stays the single place where validation
 and read-back verification live.
+
+## Acknowledgements
+
+This integration stands on work published by others, and none of it is taken for granted:
+
+- **[keiprojects/solar-of-things-ha-ble](https://github.com/keiprojects/solar-of-things-ha-ble)** — the
+  original BLE bridge this project is forked from: GATT service, AES envelope, fragmentation and the
+  first decoded read commands.
+- **ljulina** and the other authors who documented the `HEEP*` configuration blocks and the PI30-style
+  command set, which gave us a map to verify against instead of guessing field by field.
+- Everyone who published captures, field tables and protocol descriptions for EASUN/Voltronic-family
+  hardware. Every claim in this repository was re-checked on real hardware, but the starting points
+  were theirs.
+
+Exact sources, links and their MIT notices are listed in [`docs/CREDITS.md`](docs/CREDITS.md). If your
+work is used here and not credited the way you would like, please open an issue and it will be fixed.
+
+## Support
+
+If this saved you an evening of reverse engineering, you can buy me a coffee:
+
+<a href="https://buymeacoffee.com/augustynskh"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="41" width="174"></a>
+
+<https://buymeacoffee.com/augustynskh>
 
 ## License
 

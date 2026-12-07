@@ -96,13 +96,30 @@ ljulina's notes. Documentation only; no code was copied.
 ## What this fork adds
 
 * The discovery that an **unused `CmdNo` turns the BLE bridge into a raw serial tunnel**, so the
-  documented serial commands can be used over BLE without any write-specific command code.
-* A guarded write service (`set_charge_current`) with allow-list, range checks, ACK requirement and
-  read-back verification, plus the field-level snapshot/diff/restore discipline and the observed
-  quirks (stale frame after a timeout, ACK arriving without the leading parenthesis).
+  documented serial commands can be used over BLE without any write-specific command code — and the
+  measurement that a command's **real** `CmdNo` answers more reliably than the placeholder
+  (`HEEP2`: 3 of 8 against 0 of 8).
+* A guarded write layer covering **39 settings** (22 numeric, 8 enum, 9 flags), each with a range, a
+  step, a per-write delta, cross-field invariants, an `ACK` requirement and a full read-back diff that
+  restores the old value when anything but the target field moves. Six settings are gated behind an
+  extended-settings flag because they change how the machine sources power.
 * Live verification of the command→field mapping on an EASUN SMT-4KW-24V-WIFI (24 V), whose voltage
-  ranges differ from the 48 V unit the upstream notes were written on.
+  ranges differ from the 48 V unit the upstream notes were written on, including the character
+  positions inside the packed words and the ten-entry battery-type enum.
+* The **`^S` refusal proof** (a working command turns into `NAKss` when the `^Snnn` prefix is added),
+  which separates "unsupported command" from "wrong framing" for anyone hitting the same wall.
+* The finding that the charge and feed-in windows live in the logger rather than the inverter, so they
+  are readable here but deliberately read-only.
+* An **offline test suite** (45 tests, no Home Assistant, no dongle) that exercises the allow-list, the
+  diff, the restore path and the pending-write guard, plus a duplicate-detection test that refuses two
+  settings sharing one field or one command.
 
 ## Licence of this fork
 
 MIT, retaining all notices above. See `LICENSE`.
+
+```
+MIT License
+
+Copyright (c) 2026 Łukasz Augustyński
+```
