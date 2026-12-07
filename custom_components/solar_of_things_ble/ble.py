@@ -18,6 +18,7 @@ from .const import (
     WRITE_UUID,
 )
 from .protocol import (
+    is_refusal,
     REQUEST_MODES,
     build_read_request,
     decrypt_envelope,
@@ -439,7 +440,7 @@ class SolarOfThingsBLEClient:
         # Identity: this firmware has no named CmdNo for HIMSG1, so read it raw.
         try:
             info = await self.async_send_raw("48494d5347310d")  # hex("HIMSG1\r")
-            parts = info.strip().lstrip("(").split()
+            parts = [] if is_refusal(info) else info.strip().lstrip("(").split()
             if len(parts) >= 2:
                 values["software_version"] = parts[0]
                 values["software_date"] = parts[1]
@@ -452,14 +453,14 @@ class SolarOfThingsBLEClient:
         # HBMS1 carries the BMS limits, which are otherwise invisible locally.
         try:
             dtype = await self.async_send_raw(b"QPRTL\r".hex().upper())
-            if dtype:
+            if dtype and not is_refusal(dtype):
                 values["device_type"] = dtype.strip().lstrip("(").strip()
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("QPRTL read failed: %s", err)
 
         try:
             bms = await self.async_send_raw(b"HBMS1\r".hex().upper())
-            parts = bms.strip().lstrip("(").split() if bms else []
+            parts = bms.strip().lstrip("(").split() if bms and not is_refusal(bms) else []
             if len(parts) >= 6:
                 def _num(text: str) -> float | str:
                     try:
@@ -478,7 +479,7 @@ class SolarOfThingsBLEClient:
         # only accepts them from its own server link. Showing them is still useful.
         try:
             heep2 = await self.async_send_raw(b"HEEP2\r".hex().upper())
-            parts = heep2.strip().lstrip("(").split() if heep2 else []
+            parts = heep2.strip().lstrip("(").split() if heep2 and not is_refusal(heep2) else []
             if len(parts) >= 15:
                 values["ac_charging_window"] = _window(parts[11])
                 values["output_window"] = _window(parts[12])

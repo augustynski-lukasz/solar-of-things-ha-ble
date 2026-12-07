@@ -168,8 +168,20 @@ def _set(out: dict[str, Any], key: str, value: Any) -> None:
         out[key] = value
 
 
+def is_refusal(text: str) -> bool:
+    """True for ACK/NAK replies, which carry no fields.
+
+    ``NAKss`` is ``NAK`` plus the two CRC bytes 0x73 0x73, which happen to be
+    printable — so a refusal must be recognised by its prefix, never by shape.
+    """
+    stripped = (text or "").strip().lstrip("(")
+    return stripped.startswith(("NAK", "ACK"))
+
+
 def parse_h_response(command: str, response: str) -> dict[str, Any]:
     """Decode useful fields from one H-family response."""
+    if is_refusal(response):
+        return {}
     parts = response.strip().split()
     out: dict[str, Any] = {}
 

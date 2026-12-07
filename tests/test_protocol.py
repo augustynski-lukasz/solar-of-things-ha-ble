@@ -169,6 +169,15 @@ def test_real_smt4kw_payloads():
             assert parsed.get(key) == value, f"{command}: {key}={parsed.get(key)!r} != {value!r}"
 
 
+def test_refusal_is_never_parsed_as_data():
+    """NAKss is NAK plus the CRC bytes 0x73 0x73; it must not become a field."""
+    assert protocol.is_refusal("NAKss")
+    assert protocol.is_refusal("(NAKss")
+    assert protocol.is_refusal("ACK")
+    assert not protocol.is_refusal("217.2 50.0 00477 00403 013 420 03600 000.7 00016")
+    assert protocol.parse_h_response("HOP", "NAKss") == {}
+    assert protocol.parse_h_response("HINFO", "ACK") == {}
+
 if __name__ == "__main__":
     # pytest is not installed everywhere; the tests are plain asserts on purpose.
     failures = 0
@@ -181,3 +190,4 @@ if __name__ == "__main__":
                 failures += 1
                 print(f"FAIL {name}: {exc}")
     raise SystemExit(1 if failures else 0)
+
