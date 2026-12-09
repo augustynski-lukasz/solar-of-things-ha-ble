@@ -100,8 +100,8 @@ class Setting:
 # Ranges belong to a 24 V (8S LiFePO4) SMT-4KW-24V-WIFI. Read them off the unit,
 # never from the 48 V notes the upstream project was written on.
 SETTINGS: dict[str, Setting] = {
-    "charge_current_total": Setting("MNCHGC", "{:03d}", "HEEP1", 1, 1, 90, 10, 40, True),
-    "charge_current_mains": Setting("MUCHGC", "{:03d}", "HEEP1", 2, 2, 90, 2, 40, True),
+    "charge_current_total": Setting("MNCHGC", "{:03d}", "HEEP1", 1, 0, 90, 10, 40, True),
+    "charge_current_mains": Setting("MUCHGC", "{:03d}", "HEEP1", 2, 0, 90, 2, 40, True),
     "voltage_cv": Setting("PCVV", "{:.1f}", "HEEP1", 14, 27.2, 29.4, 0.1, 0.4),
     "voltage_float": Setting("PBFT", "{:.1f}", "HEEP1", 15, 26.8, 27.8, 0.1, 0.4),
     "voltage_low_cutoff": Setting("PSDV", "{:.1f}", "HEEP1", 16, 20.0, 26.0, 0.1, 0.5),
@@ -589,7 +589,7 @@ SCHEMA_WRITE = vol.Schema(
 
 SCHEMA_SET_CHARGE = vol.Schema(
     {
-        vol.Required("value"): vol.All(vol.Coerce(int), vol.Range(min=1, max=120)),
+        vol.Required("value"): vol.All(vol.Coerce(int), vol.Range(min=0, max=120)),
         vol.Optional("entry_id"): str,
     }
 )
